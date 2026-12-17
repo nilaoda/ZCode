@@ -172,3 +172,44 @@ test("fork: 逐图识图模型选择保留在 composer 附件链路", async () =
     "ImageVisionModelSelect 必须保留逐图文案",
   );
 });
+
+test("fork: 数据根隔离补丁保留（设置/记忆/迁移/导出日志）", async () => {
+  const settingService = await read("packages/services/src/setting/settingService.ts");
+  assert.ok(settingService.includes("resolveZCodeUserRootDir()"));
+  const memoryService = await read("packages/services/src/memory/memoryService.ts");
+  assert.ok(
+    memoryService.includes('join(getZCodeDataRootDir(), "cli", "memories", "projects")'),
+    "项目记忆根必须跟随数据根",
+  );
+  const paths = await read("packages/services/src/paths.ts");
+  assert.ok(
+    paths.includes("copyProjectMemoryStorage(oldCli, newCli)"),
+    "数据目录迁移必须复制项目记忆",
+  );
+  const exportLogs = await read("packages/desktop/src/main/exportLogs.ts");
+  assert.ok(exportLogs.includes("resolveZCodeUserRootDir()"));
+});
+
+test("fork: 供应商模板与 Gen UI 白名单保持本地化", async () => {
+  const picker = await read(
+    "packages/ui/src/settings/model-provider-section/ProviderTemplatePicker.tsx",
+  );
+  assert.ok(picker.includes('id: "other"'));
+  assert.ok(!picker.includes('id: "zhipu"'), "Local 不显示智谱预设分组");
+  const genUi = await read("packages/shared/src/gen-ui/contract.ts");
+  assert.ok(!genUi.includes('"zcode.z.ai"'), "Gen UI 白名单不得包含自有 CDN");
+});
+
+test("fork: 预装工具文案与 Windows zip 解压修复保留", async () => {
+  const dialog = await read("packages/ui/src/preinstalled-tools/PreinstalledToolsDialog.tsx");
+  assert.ok(dialog.includes("sizeInfo.bundled"));
+  const extract = await read("scripts/prebuilt-binary-extract.mjs");
+  assert.ok(extract.includes("System32"));
+});
+
+test("fork: 自动更新与外部站点入口在 Local 保持关闭", async () => {
+  const main = await read("packages/desktop/src/main/index.ts");
+  assert.ok(main.includes('ZCODE_PRODUCT_FLAVOR === "production" && ZCODE_AUTO_UPDATE_ENABLED'));
+  const help = await read("packages/ui/src/WorkspaceHelpMenuButton.tsx");
+  assert.ok(help.includes("ZCODE_LOCAL_ONLY_BUILD ? null : ("));
+});
