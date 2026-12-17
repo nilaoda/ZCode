@@ -172,6 +172,7 @@ import {
   cancelBackgroundTask,
   cancelRunningRuntimeBackgroundTasks,
   hasRunningBackgroundTasks,
+  hasRuntimeTask,
   stopBackgroundTask,
 } from "./background.js";
 import { buildBackgroundTaskPayload } from "./background.js";
@@ -396,6 +397,7 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.stopBackgroundTask = stopBackgroundTask;
   proto.cancelRunningRuntimeBackgroundTasks = cancelRunningRuntimeBackgroundTasks;
   proto.hasRunningBackgroundTasks = hasRunningBackgroundTasks;
+  proto.hasRuntimeTask = hasRuntimeTask;
   proto.buildBackgroundTaskPayload = buildBackgroundTaskPayload;
   proto.createEvent = createEvent;
   proto.appendEvent = appendEvent;

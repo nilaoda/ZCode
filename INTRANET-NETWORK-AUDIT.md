@@ -537,3 +537,18 @@ URL 字面量集合与合并前完全一致（228 = 228，零新增）。
 
 构建期来源：`ZCODE_PREINSTALLED_TOOLS_ARCHIVE_SOURCE`（逗号分隔，http(s) 基址或本地目录），
 未设置时使用官方 CDN，仅构建机可达，不进入产品运行期。
+
+## 15. 合并上游 v4.2.0 后的出网复审（2026-12）
+
+| 上游新增 | 本地化处理 |
+| --- | --- |
+| Chrome / Edge 浏览器控制（Chrome Extension Bridge） | Main 仅监听 `127.0.0.1`，扩展通过 loopback WebSocket 接入；扩展本体随包分发（`resources/chrome-extension`），无外网请求。 |
+| 新标签页启动器（New Tab） | 文件搜索走本地 `fileService`；“打开网站”由用户主动触发。 |
+| Managed Worktrees 管理 | 本地 Git / worktree 盘点与删除，无网络。 |
+| 新供应商模板（OpenCode / Google Interactions / MiniMax / Volcengine / Tencent TokenHub 等） | 随 `config/provider/zcode-builtin.json` 下发；Local 保持 `templateRules: []`，仅自定义供应商，模板仅作为用户自配时的参考不被加载。 |
+| 套餐加油包（codingPlan.credits） | 产品计费接口，走 NodeApiClient；Local 无登录态，传输层 `isProductEndpointDisabled` 拦截。 |
+| 反馈隐私脱敏（`shared/feedback-privacy`） | 纯函数模块，本地日志导出与反馈归档使用；反馈上传本身在 Local 被门禁关闭。 |
+| 远端 server 更新 | 复用远端连接与 `remoteCdn`（Local 候选为空）链路。 |
+| 项目存储完整性 / 任务索引恢复 | 纯本地 SQLite 与文件操作。 |
+
+本轮未新增外网直连；新增的网络调用仅为 loopback WebSocket 服务端。
