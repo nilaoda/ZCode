@@ -4,6 +4,8 @@
  */
 export {
   CHAT_CHANNEL_PLUGIN_API_VERSION,
+  CHAT_CHANNEL_MAX_INBOUND_ATTACHMENTS,
+  CHAT_CHANNEL_MAX_INLINE_IMAGE_BASE64_CHARS,
   chatChannelPluginConfigValueSchema,
   chatChannelPluginConfigFieldTypeSchema,
   chatChannelPluginConfigFieldSchema,
@@ -12,6 +14,7 @@ export {
   chatChannelStatusSchema,
   chatChannelInitializeParamsSchema,
   chatChannelTestResultSchema,
+  chatChannelInboundAttachmentSchema,
   chatChannelInboundMessageParamsSchema,
   chatChannelInboundMessageResultSchema,
   chatChannelOutboundSendParamsSchema,
@@ -31,8 +34,10 @@ export type {
   ChatChannelSchemaBundleFile,
   ChatChannelSchemaBundle,
   ChatChannelStatus,
+  ChatChannelPluginCapability,
   ChatChannelInitializeParams,
   ChatChannelTestResult,
+  ChatChannelInboundAttachment,
   ChatChannelInboundMessageParams,
   ChatChannelInboundMessageResult,
   ChatChannelOutboundSendParams,

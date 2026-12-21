@@ -123,12 +123,27 @@ export const chatChannelPluginManifestSchema = z
     description: z.string().trim().min(1).max(500).optional(),
     version: z.string().regex(/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/),
     apiVersion: z.literal(CHAT_CHANNEL_PLUGIN_API_VERSION),
-    capabilities: z.array(z.literal("text")).min(1).max(1).optional(),
+    capabilities: z
+      .array(z.enum(["text", "image"]))
+      .min(1)
+      .max(2)
+      .optional(),
     command: z.array(z.string().min(1).max(1024)).min(1).max(32),
     config: z.array(chatChannelPluginConfigFieldSchema).max(32).optional(),
   })
   .strict()
   .superRefine((manifest, ctx) => {
+    const capabilities = new Set<string>();
+    manifest.capabilities?.forEach((capability, index) => {
+      if (capabilities.has(capability)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["capabilities", index],
+          message: `duplicate capability: ${capability}`,
+        });
+      }
+      capabilities.add(capability);
+    });
     const keys = new Set<string>();
     manifest.config?.forEach((field, index) => {
       if (keys.has(field.key)) {
@@ -143,7 +158,13 @@ export const chatChannelPluginManifestSchema = z
   });
 export type ChatChannelPluginManifest = z.infer<typeof chatChannelPluginManifestSchema>;
 
-export const chatChannelPluginCapabilities = ["text"] as const;
+export const chatChannelPluginCapabilities = ["text", "image"] as const;
+export type ChatChannelPluginCapability = (typeof chatChannelPluginCapabilities)[number];
+
+/** 单条入站消息最多携带的图片附件数，与 BotsService 的 4 个附件上限一致。 */
+export const CHAT_CHANNEL_MAX_INBOUND_ATTACHMENTS = 4;
+/** dataBase64 内联图片上限（字符数）；更大图片请使用 localPath，避免超过 4 MiB 协议帧。 */
+export const CHAT_CHANNEL_MAX_INLINE_IMAGE_BASE64_CHARS = 3_000_000;
 
 export type ChatChannelPluginStatus = "ok" | "invalid" | "incompatible";
 
@@ -209,17 +230,56 @@ export const chatChannelTestResultSchema = z
   .strict();
 export type ChatChannelTestResult = z.infer<typeof chatChannelTestResultSchema>;
 
+export const chatChannelInboundAttachmentSchema = z
+  .object({
+    id: z.string().trim().min(1).max(128),
+    kind: z.literal("image"),
+    filename: z.string().trim().min(1).max(256),
+    mimeType: z
+      .string()
+      .trim()
+      .min(1)
+      .max(128)
+      .regex(/^image\//u, "mimeType must be image/*"),
+    sizeBytes: z.number().int().nonnegative().optional(),
+    dataBase64: z.string().min(1).max(CHAT_CHANNEL_MAX_INLINE_IMAGE_BASE64_CHARS).optional(),
+    localPath: z.string().min(1).max(4096).optional(),
+  })
+  .strict()
+  .superRefine((attachment, ctx) => {
+    if (!attachment.dataBase64 && !attachment.localPath) {
+      ctx.addIssue({
+        code: "custom",
+        message: "image attachment requires dataBase64 or localPath",
+      });
+    }
+  });
+export type ChatChannelInboundAttachment = z.infer<typeof chatChannelInboundAttachmentSchema>;
+
 export const chatChannelInboundMessageParamsSchema = z
   .object({
     messageId: z.string().trim().min(1).max(256),
     userId: z.string().trim().min(1).max(256),
     conversationId: z.string().trim().min(1).max(256),
-    text: z.string().min(1).max(65536),
+    text: z.string().max(65536),
+    attachments: z
+      .array(chatChannelInboundAttachmentSchema)
+      .max(CHAT_CHANNEL_MAX_INBOUND_ATTACHMENTS)
+      .optional(),
     displayName: z.string().trim().min(1).max(128).optional(),
     createdAt: z.number().int().optional(),
     replyToMessageId: z.string().trim().min(1).max(256).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((message, ctx) => {
+    if (!message.text.trim() && !message.attachments?.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["text"],
+        message: "text or attachments is required",
+      });
+    }
+  });
 export type ChatChannelInboundMessageParams = z.infer<typeof chatChannelInboundMessageParamsSchema>;
 
 export const chatChannelInboundMessageResultSchema = z

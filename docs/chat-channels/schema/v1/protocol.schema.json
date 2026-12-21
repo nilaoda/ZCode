@@ -421,9 +421,16 @@
         },
         "text": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 65536,
-          "description": "Plain text; preserve newlines and leading slash commands."
+          "description": "Plain text; preserve newlines and leading slash commands. May be empty when attachments are present."
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/inboundAttachment"
+          },
+          "description": "Inbound image attachments; requires manifest capability \"image\"."
         },
         "displayName": {
           "type": "string",
@@ -439,7 +446,88 @@
           "minLength": 1,
           "maxLength": 256
         }
-      }
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "text": {
+              "minLength": 1
+            }
+          },
+          "required": [
+            "text"
+          ]
+        },
+        {
+          "properties": {
+            "attachments": {
+              "minItems": 1
+            }
+          },
+          "required": [
+            "attachments"
+          ]
+        }
+      ]
+    },
+    "inboundAttachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "filename",
+        "mimeType"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "kind": {
+          "const": "image"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^image/"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dataBase64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3000000,
+          "description": "Inline image bytes as base64. Keep the whole JSON frame under 4 MiB; use localPath for larger images."
+        },
+        "localPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "Local image file path on the same machine. Preferred for larger images; never fetched over HTTP."
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "dataBase64"
+          ]
+        },
+        {
+          "required": [
+            "localPath"
+          ]
+        }
+      ]
     },
     "inboundMessageResult": {
       "type": "object",

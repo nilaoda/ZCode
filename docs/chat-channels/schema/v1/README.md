@@ -16,7 +16,11 @@ Host -> Adapter:
 - shutdown(params {}, 2s timeout): 宿主随后终止进程。
 
 Adapter -> Host:
-- inbound.message(params): messageId, userId, conversationId, text, displayName?, createdAt?, replyToMessageId?.
+- inbound.message(params): messageId, userId, conversationId, text, attachments?, displayName?, createdAt?, replyToMessageId?.
+  text 与 attachments 至少有一项非空。
+  attachments 最多 4 个图片附件：{ id, kind: "image", filename, mimeType, sizeBytes?, dataBase64? | localPath? }。
+  图片只能通过 dataBase64（单帧 4 MiB 内）或同机 localPath 提供，不支持 downloadUrl，宿主不会发起网络下载。
+  声明 image 能力需要在 channel.json 的 capabilities 中包含 "image"。
   宿主返回 { ok: true, duplicate? } 后才能推进游标/删除待发队列。
   宿主内部失败返回 JSON-RPC error（-32000，data.retryable=true）。
 - status(notification): { status: connecting|connected|reconnecting|error|disconnected, message? }.

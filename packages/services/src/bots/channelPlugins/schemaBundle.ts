@@ -42,11 +42,12 @@ const manifestSchema = {
     capabilities: {
       type: "array",
       minItems: 1,
-      maxItems: 1,
+      maxItems: 2,
       uniqueItems: true,
-      items: { const: "text" },
+      items: { enum: ["text", "image"] },
       default: ["text"],
-      description: "Supported capabilities. v1 only supports text.",
+      description:
+        "Supported capabilities. Text is required; image enables inbound image attachments.",
     },
     command: {
       type: "array",
@@ -385,14 +386,51 @@ const protocolSchema = {
         },
         text: {
           type: "string",
-          minLength: 1,
           maxLength: 65536,
-          description: "Plain text; preserve newlines and leading slash commands.",
+          description:
+            "Plain text; preserve newlines and leading slash commands. May be empty when attachments are present.",
+        },
+        attachments: {
+          type: "array",
+          maxItems: 4,
+          items: { $ref: "#/$defs/inboundAttachment" },
+          description: 'Inbound image attachments; requires manifest capability "image".',
         },
         displayName: { type: "string", minLength: 1, maxLength: 128 },
         createdAt: { type: "integer", description: "Epoch milliseconds." },
         replyToMessageId: { type: "string", minLength: 1, maxLength: 256 },
       },
+      anyOf: [
+        { properties: { text: { minLength: 1 } }, required: ["text"] },
+        { properties: { attachments: { minItems: 1 } }, required: ["attachments"] },
+      ],
+    },
+    inboundAttachment: {
+      type: "object",
+      additionalProperties: false,
+      required: ["id", "kind", "filename", "mimeType"],
+      properties: {
+        id: { type: "string", minLength: 1, maxLength: 128 },
+        kind: { const: "image" },
+        filename: { type: "string", minLength: 1, maxLength: 256 },
+        mimeType: { type: "string", minLength: 1, maxLength: 128, pattern: "^image/" },
+        sizeBytes: { type: "integer", minimum: 0 },
+        dataBase64: {
+          type: "string",
+          minLength: 1,
+          maxLength: 3000000,
+          description:
+            "Inline image bytes as base64. Keep the whole JSON frame under 4 MiB; use localPath for larger images.",
+        },
+        localPath: {
+          type: "string",
+          minLength: 1,
+          maxLength: 4096,
+          description:
+            "Local image file path on the same machine. Preferred for larger images; never fetched over HTTP.",
+        },
+      },
+      anyOf: [{ required: ["dataBase64"] }, { required: ["localPath"] }],
     },
     inboundMessageResult: {
       type: "object",
@@ -431,7 +469,7 @@ const exampleManifest = {
   description: "连接公司内部聊天工具的本地渠道适配器",
   version: "0.1.0",
   apiVersion: CHAT_CHANNEL_PLUGIN_API_VERSION,
-  capabilities: ["text"],
+  capabilities: ["text", "image"],
   command: ["node", "adapter.js"],
   config: [
     {
@@ -496,7 +534,11 @@ Host -> Adapter:
 - shutdown(params {}, 2s timeout): 宿主随后终止进程。
 
 Adapter -> Host:
-- inbound.message(params): messageId, userId, conversationId, text, displayName?, createdAt?, replyToMessageId?.
+- inbound.message(params): messageId, userId, conversationId, text, attachments?, displayName?, createdAt?, replyToMessageId?.
+  text 与 attachments 至少有一项非空。
+  attachments 最多 4 个图片附件：{ id, kind: "image", filename, mimeType, sizeBytes?, dataBase64? | localPath? }。
+  图片只能通过 dataBase64（单帧 4 MiB 内）或同机 localPath 提供，不支持 downloadUrl，宿主不会发起网络下载。
+  声明 image 能力需要在 channel.json 的 capabilities 中包含 "image"。
   宿主返回 { ok: true, duplicate? } 后才能推进游标/删除待发队列。
   宿主内部失败返回 JSON-RPC error（-32000，data.retryable=true）。
 - status(notification): { status: connecting|connected|reconnecting|error|disconnected, message? }.

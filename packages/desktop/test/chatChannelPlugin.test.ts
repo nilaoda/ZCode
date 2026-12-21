@@ -2,13 +2,18 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { BotConfig, BotProviderCallbackResult } from "@zcode/shared";
+import {
+  chatChannelInboundMessageParamsSchema,
+  type BotConfig,
+  type BotProviderCallbackResult,
+} from "@zcode/shared";
 import { setDataBaseDir } from "../../services/src/paths.js";
 import { scanChatChannelPlugins } from "../../services/src/bots/channelPlugins/manifest.js";
 import { createBotChannelPluginRuntime } from "../../services/src/bots/channelPlugins/runtime.js";
 import { buildChatChannelSchemaBundle } from "../../services/src/bots/channelPlugins/schemaBundle.js";
 import { createBotsService } from "../../services/src/bots/botsService.js";
 import { BotsRepo } from "../../services/src/bots/repo.js";
+import { createPluginBotProvider } from "../../services/src/bots/providers/pluginProvider.js";
 
 const temporaryDirs: string[] = [];
 
@@ -62,6 +67,15 @@ rl.on("line", (line) => {
         conversationId: "conv-1",
         displayName: "Tester",
         text: "hello",
+        attachments: [
+          {
+            id: "img-1",
+            kind: "image",
+            filename: "cat.png",
+            mimeType: "image/png",
+            localPath: "/tmp/cat.png",
+          },
+        ],
       },
     });
     return;
@@ -193,7 +207,20 @@ describe("chat channel plugin runtime", () => {
       expect(callbacks[0]?.provider).toBe("plugin");
       expect(callbacks[0]?.payload).toMatchObject({
         botId: "bot-test",
-        message: { messageId: "m-1", userId: "user-1", conversationId: "conv-1", text: "hello" },
+        message: {
+          messageId: "m-1",
+          userId: "user-1",
+          conversationId: "conv-1",
+          text: "hello",
+          attachments: [
+            expect.objectContaining({
+              id: "img-1",
+              kind: "image",
+              filename: "cat.png",
+              localPath: "/tmp/cat.png",
+            }),
+          ],
+        },
       });
 
       await runtime.send(bot, {
@@ -213,6 +240,72 @@ describe("chat channel plugin runtime", () => {
     } finally {
       await runtime.dispose();
     }
+  });
+
+  it("accepts inbound image attachments without URL fetching", () => {
+    const base = { messageId: "m-1", userId: "u-1", conversationId: "c-1" };
+    const localImage = {
+      id: "img-1",
+      kind: "image" as const,
+      filename: "a.png",
+      mimeType: "image/png",
+      localPath: "/tmp/a.png",
+    };
+    const inlineImage = {
+      id: "img-2",
+      kind: "image" as const,
+      filename: "b.jpg",
+      mimeType: "image/jpeg",
+      dataBase64: "aGVsbG8=",
+    };
+    expect(
+      chatChannelInboundMessageParamsSchema.safeParse({
+        ...base,
+        text: "",
+        attachments: [localImage],
+      }).success,
+    ).toBe(true);
+    expect(
+      chatChannelInboundMessageParamsSchema.safeParse({
+        ...base,
+        text: "看图",
+        attachments: [inlineImage],
+      }).success,
+    ).toBe(true);
+    expect(
+      chatChannelInboundMessageParamsSchema.safeParse({
+        ...base,
+        text: "",
+        attachments: [{ ...localImage, downloadUrl: "https://example.com/a.png" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      chatChannelInboundMessageParamsSchema.safeParse({
+        ...base,
+        text: "",
+        attachments: [{ ...localImage, kind: "file", mimeType: "text/plain" }],
+      }).success,
+    ).toBe(false);
+    expect(chatChannelInboundMessageParamsSchema.safeParse({ ...base, text: " " }).success).toBe(
+      false,
+    );
+
+    const provider = createPluginBotProvider({ runtime: {} as never });
+    const parsed = provider.parseCallback({
+      botId: "bot-1",
+      message: { ...base, text: "", attachments: [localImage] },
+    });
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.text).toBe("");
+    expect(parsed[0]?.attachments).toEqual([
+      {
+        id: "img-1",
+        kind: "image",
+        filename: "a.png",
+        mimeType: "image/png",
+        localPath: "/tmp/a.png",
+      },
+    ]);
   });
 
   it("bundles manifest and protocol schema zip", async () => {

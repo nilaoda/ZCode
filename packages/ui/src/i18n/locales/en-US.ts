@@ -99,9 +99,9 @@ const enUS: Record<string, string> = {
   "chatAccess.plugins.status.invalid": "Invalid manifest",
   "chatAccess.plugins.status.incompatible": "Incompatible protocol",
   "chatAccess.schema.title": "Adapter protocol schema",
-  "chatAccess.schema.versionLabel": "Current protocol v1 (text only)",
+  "chatAccess.schema.versionLabel": "Current protocol v1 (text + inbound images)",
   "chatAccess.schema.description":
-    "Download the channel plugin manifest and stdio JSON-RPC protocol schemas, guide, and example to implement adapters for any chat tool.",
+    "Download the channel plugin manifest and stdio JSON-RPC protocol schemas, guide, and example (text and inbound images) to implement adapters for any chat tool.",
   "chatAccess.schema.downloadAll": "Download all (.zip)",
   "chatAccess.schema.protocolVersion": "Protocol version: v{version}",
   "chatAccess.schemaDownloaded": "Schema downloaded",

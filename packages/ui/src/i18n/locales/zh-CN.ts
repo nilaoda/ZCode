@@ -92,9 +92,9 @@ const zhCN: Record<string, string> = {
   "chatAccess.plugins.status.invalid": "清单错误",
   "chatAccess.plugins.status.incompatible": "协议不兼容",
   "chatAccess.schema.title": "适配协议 Schema",
-  "chatAccess.schema.versionLabel": "当前协议版本 v1（仅文本）",
+  "chatAccess.schema.versionLabel": "当前协议版本 v1（文本 + 图片接收）",
   "chatAccess.schema.description":
-    "下载渠道插件清单与 stdio JSON-RPC 协议 Schema、说明和示例，可据此实现任意聊天工具的适配器。",
+    "下载渠道插件清单与 stdio JSON-RPC 协议 Schema、说明和示例（支持文本与图片接收），可据此实现任意聊天工具的适配器。",
   "chatAccess.schema.downloadAll": "下载全部 (.zip)",
   "chatAccess.schema.protocolVersion": "协议版本：v{version}",
   "chatAccess.schemaDownloaded": "Schema 已下载",

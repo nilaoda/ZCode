@@ -40,15 +40,18 @@
     "capabilities": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 1,
+      "maxItems": 2,
       "uniqueItems": true,
       "items": {
-        "const": "text"
+        "enum": [
+          "text",
+          "image"
+        ]
       },
       "default": [
         "text"
       ],
-      "description": "Supported capabilities. v1 only supports text."
+      "description": "Supported capabilities. Text is required; image enables inbound image attachments."
     },
     "command": {
       "type": "array",

@@ -19,10 +19,20 @@ function parsePluginCallback(payload: unknown): BotInboundMessage[] {
   const parsed = chatChannelInboundMessageParamsSchema.safeParse(rawMessage);
   if (!parsed.success) return [];
   const message = parsed.data;
+  const attachments = message.attachments?.map((attachment) => ({
+    id: attachment.id,
+    kind: attachment.kind,
+    filename: attachment.filename,
+    mimeType: attachment.mimeType,
+    ...(attachment.sizeBytes !== undefined ? { sizeBytes: attachment.sizeBytes } : {}),
+    ...(attachment.dataBase64 ? { dataBase64: attachment.dataBase64 } : {}),
+    ...(attachment.localPath ? { localPath: attachment.localPath } : {}),
+  }));
   return [
     {
       botId,
       text: message.text,
+      ...(attachments?.length ? { attachments } : {}),
       ...(message.createdAt !== undefined ? { receivedAt: message.createdAt } : {}),
       actor: {
         provider: "plugin",
