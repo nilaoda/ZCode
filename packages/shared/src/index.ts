@@ -439,4 +439,5 @@ export {
 export * from "./request-security-edition/verification-policy.js";
 
 export * from "./bots.js";
+export * from "./chat-channels/index.js";
 export * from "./conversation-share-tool-presentation.js";

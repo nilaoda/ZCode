@@ -25,6 +25,7 @@ import {
 import type { Locale } from "./protocol.js";
 
 export const botProviders = [
+  "plugin",
   "telegram",
   "webhook",
   "feishu",
@@ -120,6 +121,12 @@ export interface BotConfig {
   webhookUrl?: string;
   webhookAuthHeaderName?: string;
   feishuAppId?: string;
+  /** 渠道插件 id（provider === "plugin" 时必填）。 */
+  pluginId?: string;
+  /** 渠道插件非敏感配置值；secret 字段只存 CredentialService。 */
+  pluginConfig?: Record<string, string | number | boolean>;
+  /** 已保存的 secret 字段名，仅用于界面提示，不包含值。 */
+  pluginSecretKeys?: string[];
   providerUserId?: string;
   displayName?: string;
   allowedWorkspaces: string[];
@@ -205,6 +212,8 @@ export interface BotState {
   privateBindingId?: string;
   /** iLink 登录返回机器人身份，单聊接收人来自已授权入站消息。 */
   privateRecipientId?: string;
+  /** 渠道插件单聊的回复目标会话（联系人或群）；与用户身份分开保存。 */
+  privateConversationId?: string;
   updatedAt: number;
 }
 
@@ -806,6 +815,11 @@ export const botConfigSchema = z
     webhookUrl: z.string().url().optional(),
     webhookAuthHeaderName: z.string().min(1).optional(),
     feishuAppId: z.string().min(1).optional(),
+    pluginId: z.string().min(1).max(64).optional(),
+    pluginConfig: z
+      .record(z.string(), z.union([z.string(), z.number().finite(), z.boolean()]))
+      .optional(),
+    pluginSecretKeys: z.array(z.string().min(1)).optional(),
     providerUserId: z.string().min(1).optional(),
     displayName: z.string().optional(),
     allowedWorkspaces: z.array(z.string().min(1)),
@@ -910,6 +924,7 @@ export const botsStateFileSchema = z
           )
           .optional(),
         pendingElicitation: botPendingElicitationSchema.optional(),
+        privateConversationId: z.string().min(1).optional(),
         telegramOffset: z.number().optional(),
         weixinGetUpdatesBuf: z.string().optional(),
         weixinActivatedAt: z.number().optional(),

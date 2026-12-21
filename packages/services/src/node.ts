@@ -221,8 +221,7 @@ export type {
   CuaHelperInstallerOptions,
 } from "./cua-permission-broker/index.js";
 export { createProjectWorkspaceNavigation } from "#src/project-workspace-navigation/index.js";
-// BotProjectConnection 是 Source 连接的通用契约（项目导航 readConnectionOwner 在用），
-// 仅 re-export 类型；bots 运行时装配仍保持移除。
+export { createBotsService } from "./bots/botsService.js";
 export type { BotProjectConnection } from "./bot-project-runtime/contract.js";
 export { createFileWatcherService } from "./fileWatcher/fileWatcherService.js";
 export { createOAuthService } from "./oauth/oauthService.js";
@@ -502,6 +501,9 @@ import {
   resolveAssociatedOAuthCredentialRequest,
 } from "#src/oauth/oauthUnauthorizedRequest.js";
 import type { BotProjectConnection } from "./bot-project-runtime/contract.js";
+import { IBotsService } from "./bots/bots.js";
+import { createBotsService } from "./bots/botsService.js";
+import { BotsRepo } from "./bots/repo.js";
 import { createOAuthProviderLogoutHandler } from "./oauth/oauthProviderLogout.js";
 import { OAuthCredentialRepo } from "./oauth/repo/oauthCredentialRepo.js";
 import { readLegacyZCodeConfigProviders } from "./model-provider/legacyZCodeConfigProviderReader.js";
@@ -2968,6 +2970,21 @@ export function createLocalServices(options: {
     .register(ICuaPermissionService, cuaPermissionService)
     .register(ICuaPipSessionService, cuaPipSessionService)
     .register(IConversationShareService, conversationShareService)
+    .register(
+      IBotsService,
+      createBotsService({
+        repo: new BotsRepo(),
+        projectService,
+        remoteProjectService,
+        ownerHostId: options?.projectStorageHostId ?? "local",
+        credentialService,
+        zcodeTaskService,
+        broadcastService,
+        settingService,
+        modelSelectionService: providerRuntime.modelSelection,
+        runStartupBackgroundTasks: !isDesktopAttachedRemote,
+      }),
+    )
     .register(IFileWatcherService, createFileWatcherService())
     .register(IOAuthService, oauthService)
     .register(ISourceServerWorkspaceService, sourceServerWorkspaceService)
@@ -3391,6 +3408,7 @@ export function disposeServiceResources(services: ServiceCollection): void {
   // 这里集中调用各服务的本地 disposeAll 钩子，把“退出 app = 回收所有托管资源”落成机械动作。
   const disposableServices = [
     services.getOptional(ICloudContentService),
+    services.getOptional(IBotsService),
     services.getOptional(IPluginManagementService),
     services.getOptional(ITerminalService),
     services.getOptional(IZCodeTaskService),
@@ -3434,6 +3452,7 @@ export async function disposeServiceResourcesAndWait(services: ServiceCollection
   const disposableServices = [
     services.getOptional(IZCodeAgentService),
     services.getOptional(ICloudContentService),
+    services.getOptional(IBotsService),
     services.getOptional(IPluginManagementService),
     services.getOptional(ITerminalService),
     services.getOptional(IZCodeTaskService),

@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
   Package,
   Bot,
+  MessageSquare,
   Palette,
   Sun,
   BarChart3,
@@ -79,6 +80,12 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     id: "modelProvider",
     icon: Package,
     titleId: "settings.modelProviderTitle",
+    groupId: "basics",
+  },
+  {
+    id: "chatAccess",
+    icon: MessageSquare,
+    titleId: "settings.chatAccess.title",
     groupId: "basics",
   },
   // 个性化（用户自定义指令）是 Agent 能力组的第一项：编辑 ~/.zcode/AGENTS.md，

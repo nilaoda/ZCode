@@ -2070,6 +2070,31 @@ modules:
     layers:
       ui: .
 
+  # chat-channel-contract：本地聊天渠道插件清单与 stdio JSON-RPC 契约（fork 自有，由 architecture:adopt 登记）
+  - id: chat-channel-contract
+    roots:
+      - packages/shared/src/chat-channels
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/chat-channels/index.ts
+      - packages/shared/src/chat-channels/contract.ts
+    layers:
+      domain: .
+    owner: conversation
+  # ui-chat-access：设置 › 聊天接入页面与 Schema 下载弹窗（fork 自有，由 architecture:adopt 登记）
+  - id: ui-chat-access
+    roots:
+      - packages/ui/src/chat-access
+    managed: true
+    requires: [shared, ui]
+    publicEntrypoints:
+      - packages/ui/src/chat-access/index.ts
+      - packages/ui/src/chat-access/contract.ts
+    layers:
+      ui: .
+    owner: conversation
+
 global:
   # 临时时间戳（2026-09-10）：unmanaged-new-file 只约束此日期之后首次入库的文件。
   # 基于领先 staging 很多的分支开工时，merge-base 之前的"新增"文件不应被追溯。
@@ -2725,3 +2750,8 @@ exceptions:
     rule: unmanaged-new-file
     paths: [packages/desktop/src/main/desktopWindowTransform.ts]
     reason: v4.2.0 已合入的 Linux 窗口缩放/拖动状态跟踪器（commit 3f367f4680），位于既有的 desktopWindowChrome.ts 同目录并仅由其调用以在非拖动期间移除外壳 clip-path；原提交漏登架构例外，不新增模块边界，接管整个 desktop 主进程目录不在本次开源同步范围内。
+  - id: local-chat-bots-upstream-core
+    rule: unmanaged-new-file
+    paths:
+      - packages/services/src/bots/**
+    reason: 本地聊天接入复用上游 Bots 服务与状态机（裁剪为本地渠道插件）；1 万行上游结构不拆分，接管整个 services/bots 为独立模块留待后续重构。

@@ -1,0 +1,292 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "zcode://chat-channel-plugin/manifest/v1",
+  "title": "ZCode Local chat channel plugin manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "version",
+    "apiVersion",
+    "command"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+      "description": "Unique channel plugin id."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Display name shown in ZCode settings."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$",
+      "description": "Plugin version (semver)."
+    },
+    "apiVersion": {
+      "const": 1,
+      "description": "Protocol API version. Must equal 1 for this schema bundle."
+    },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "const": "text"
+      },
+      "default": [
+        "text"
+      ],
+      "description": "Supported capabilities. v1 only supports text."
+    },
+    "command": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024
+      },
+      "description": "Process command line. First item is the executable (PATH or absolute path), remaining items are arguments. Working directory is the plugin directory; no shell is used."
+    },
+    "config": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/configField"
+      },
+      "description": "Configuration fields rendered by the generic connection form."
+    }
+  },
+  "$defs": {
+    "configField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "label",
+        "type"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,31}$",
+          "description": "Field key; must be unique within config."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "type": {
+          "enum": [
+            "string",
+            "secret",
+            "number",
+            "boolean",
+            "select"
+          ]
+        },
+        "required": {
+          "type": "boolean",
+          "default": false
+        },
+        "default": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "ECMAScript regular expression for string fields."
+        },
+        "min": {
+          "type": "number",
+          "description": "Inclusive minimum for number fields."
+        },
+        "max": {
+          "type": "number",
+          "description": "Inclusive maximum for number fields."
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "label"
+            ],
+            "properties": {
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            }
+          },
+          "description": "Selectable options; required for type=select and forbidden otherwise."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "type": {
+                  "const": "select"
+                }
+              },
+              "required": [
+                "options"
+              ]
+            },
+            {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "string",
+                    "secret",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "not": {
+                "required": [
+                  "options"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "type": {
+                  "const": "number"
+                }
+              }
+            },
+            {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "string",
+                    "secret",
+                    "boolean",
+                    "select"
+                  ]
+                }
+              },
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "min"
+                    ]
+                  }
+                },
+                {
+                  "not": {
+                    "required": [
+                      "max"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "type": {
+                  "const": "string"
+                }
+              }
+            },
+            {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "secret",
+                    "number",
+                    "boolean",
+                    "select"
+                  ]
+                }
+              },
+              "not": {
+                "required": [
+                  "pattern"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "type": {
+                  "const": "secret"
+                }
+              },
+              "not": {
+                "required": [
+                  "default"
+                ]
+              }
+            },
+            {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "select"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

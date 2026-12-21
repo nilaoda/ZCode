@@ -1,0 +1,508 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "zcode://chat-channel-plugin/protocol/v1",
+  "title": "ZCode Local chat channel plugin stdio JSON-RPC protocol",
+  "description": "One UTF-8 JSON-RPC 2.0 object per line over stdin/stdout (NDJSON). Requests may be sent in both directions and must be handled asynchronously. stderr is reserved for diagnostics.",
+  "x-transport": {
+    "framing": "ndjson",
+    "encoding": "utf-8",
+    "maxFrameBytes": 4194304
+  },
+  "x-timeoutsMs": {
+    "initialize": 10000,
+    "test": 15000,
+    "outboundSend": 30000,
+    "shutdown": 2000
+  },
+  "x-retryPolicy": {
+    "outboundSend": {
+      "maxAttempts": 3,
+      "backoffMs": [
+        0,
+        500,
+        1500
+      ],
+      "retryOn": [
+        "result.ok=false with error.retryable=true",
+        "timeout",
+        "transport-error"
+      ],
+      "idempotencyKey": "params.messageId"
+    }
+  },
+  "x-methods": {
+    "host->adapter": {
+      "initialize": {
+        "params": "#/$defs/initializeParams",
+        "result": "#/$defs/initializeResult"
+      },
+      "test": {
+        "params": "#/$defs/testParams",
+        "result": "#/$defs/testResult"
+      },
+      "outbound.send": {
+        "params": "#/$defs/outboundSendParams",
+        "result": "#/$defs/outboundSendResult"
+      },
+      "shutdown": {
+        "params": "#/$defs/shutdownParams",
+        "result": "#/$defs/shutdownResult"
+      }
+    },
+    "adapter->host": {
+      "inbound.message": {
+        "params": "#/$defs/inboundMessageParams",
+        "result": "#/$defs/inboundMessageResult"
+      }
+    },
+    "adapter->host-notifications": {
+      "status": {
+        "params": "#/$defs/statusParams"
+      },
+      "log": {
+        "params": "#/$defs/logParams"
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/jsonRpcRequest"
+    },
+    {
+      "$ref": "#/$defs/jsonRpcNotification"
+    },
+    {
+      "$ref": "#/$defs/jsonRpcSuccessResponse"
+    },
+    {
+      "$ref": "#/$defs/jsonRpcErrorResponse"
+    }
+  ],
+  "$defs": {
+    "jsonRpcRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {}
+      }
+    },
+    "jsonRpcNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {}
+      }
+    },
+    "jsonRpcSuccessResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "result": {}
+      }
+    },
+    "jsonRpcErrorResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "jsonrpc",
+        "id",
+        "error"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "error": {
+          "$ref": "#/$defs/jsonRpcError"
+        }
+      }
+    },
+    "jsonRpcError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "integer",
+          "description": "-32700 parse error, -32600 invalid request, -32601 method not found, -32602 invalid params, -32000 host business error"
+        },
+        "message": {
+          "type": "string"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "retryable": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "initializeParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "apiVersion",
+        "pluginId",
+        "connectionId",
+        "config",
+        "secrets",
+        "dataPath",
+        "locale"
+      ],
+      "properties": {
+        "apiVersion": {
+          "const": 1
+        },
+        "pluginId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "connectionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "secrets": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Decrypted secret config fields keyed by field key."
+        },
+        "dataPath": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Host-created directory for adapter cursor/cache state."
+        },
+        "locale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        }
+      }
+    },
+    "initializeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        }
+      }
+    },
+    "testParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "testResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      }
+    },
+    "outboundSendParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "messageId",
+        "conversationId",
+        "userId",
+        "text"
+      ],
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Idempotency key; identical across host retries."
+        },
+        "conversationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Target conversation id reported by inbound.message."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1048576
+        },
+        "replyToMessageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      }
+    },
+    "outboundSendResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ok"
+          ],
+          "properties": {
+            "ok": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ok",
+            "error"
+          ],
+          "properties": {
+            "ok": {
+              "const": false
+            },
+            "error": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "retryable"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "retryable": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "shutdownParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "shutdownResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        }
+      }
+    },
+    "inboundMessageParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "messageId",
+        "userId",
+        "conversationId",
+        "text"
+      ],
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Stable idempotency key; must not change on redelivery."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Stable sender id used for /bind and authorization."
+        },
+        "conversationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Conversation target used for replies (person or group)."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "description": "Plain text; preserve newlines and leading slash commands."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        },
+        "replyToMessageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      }
+    },
+    "inboundMessageResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "duplicate": {
+          "type": "boolean"
+        }
+      }
+    },
+    "statusParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "connecting",
+            "connected",
+            "reconnecting",
+            "error",
+            "disconnected"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      }
+    },
+    "logParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "message"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "data": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

@@ -28,6 +28,8 @@ function withLocalOnlyAccountServices(
     ...services,
     highspeedCardService: remoteUnsupportedHighspeedCardService,
     offPeakTaskService: baseServices.offPeakTaskService,
+    // 聊天接入只绑定本机聊天工具；远端 workspace 不应把设置页请求转发到远端 Host。
+    ...(baseServices.botsService ? { botsService: baseServices.botsService } : {}),
   };
 }
 

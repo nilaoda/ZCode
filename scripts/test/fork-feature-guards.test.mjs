@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
 
@@ -212,4 +212,67 @@ test("fork: 自动更新与外部站点入口在 Local 保持关闭", async () =
   assert.ok(main.includes('ZCODE_PRODUCT_FLAVOR === "production" && ZCODE_AUTO_UPDATE_ENABLED'));
   const help = await read("packages/ui/src/WorkspaceHelpMenuButton.tsx");
   assert.ok(help.includes("ZCODE_LOCAL_ONLY_BUILD ? null : ("));
+});
+
+test("fork: 聊天接入只保留本地渠道插件，公网渠道实现不回归", async () => {
+  const service = await read("packages/services/src/bots/botsService.ts");
+  assert.ok(service.includes("plugin: createPluginBotProvider"));
+  for (const endpoint of [
+    "api.telegram.org",
+    "open.feishu.cn",
+    "open.larksuite.com",
+    "ilinkai.weixin.qq.com",
+  ]) {
+    assert.ok(!service.includes(endpoint), `botsService 不应包含公网端点 ${endpoint}`);
+  }
+  const pluginProvider = await read("packages/services/src/bots/providers/pluginProvider.ts");
+  assert.ok(pluginProvider.includes("createPluginBotProvider"));
+  const settingsNav = await read("packages/ui/src/lib/settingsNavigation.ts");
+  assert.ok(settingsNav.includes('"chatAccess"'), "设置导航缺少聊天接入分区");
+  const settingsPage = await read("packages/ui/src/SettingsPage.tsx");
+  assert.ok(settingsPage.includes("ChatAccessSection"));
+  const chatAccess = await read("packages/ui/src/chat-access/ChatAccessSection.tsx");
+  assert.ok(chatAccess.includes("botsService"));
+  const schema = await read("packages/services/src/bots/channelPlugins/schemaBundle.ts");
+  assert.ok(schema.includes("zcode-chat-channel-schema"));
+  assert.ok(schema.includes("manifest.schema.json"));
+  assert.ok(schema.includes("protocol.schema.json"));
+  const zh = await read("packages/ui/src/i18n/locales/zh-CN.ts");
+  assert.ok(zh.includes('"settings.chatAccess.title": "聊天接入"'));
+  assert.ok(!zh.includes('"chatAccess.title": "机器人"'));
+});
+
+test("fork: 聊天接入源码不引入公网请求或公网 SDK", async () => {
+  const botsRoot = "packages/services/src/bots";
+  const files = (await readdir(resolve(root, botsRoot), { recursive: true }))
+    .filter((file) => file.endsWith(".ts"))
+    .sort();
+  assert.ok(files.length > 10, "聊天接入源码目录不应为空");
+  for (const file of files) {
+    const source = await read(`${botsRoot}/${file}`);
+    for (const endpoint of [
+      "api.telegram.org",
+      "open.feishu.cn",
+      "open.larksuite.com",
+      "ilinkai.weixin.qq.com",
+    ]) {
+      assert.ok(!source.includes(endpoint), `${file} 不应包含公网端点 ${endpoint}`);
+    }
+    for (const pattern of [
+      /\bfetch\s*\(/u,
+      /new WebSocket/u,
+      /from "node:https?"/u,
+      /from "undici"/u,
+      /from "axios"/u,
+      /@larksuiteoapi\/node-sdk/u,
+    ]) {
+      assert.ok(!pattern.test(source), `${file} 不应引用网络 API ${String(pattern)}`);
+    }
+  }
+  const schemaBundle = await read("packages/services/src/bots/channelPlugins/schemaBundle.ts");
+  assert.ok(schemaBundle.includes("http://127.0.0.1:17890"), "示例只允许回环地址");
+  for (const file of ["packages/shared/src/chat-channels/index.ts", "packages/ui/src/chat-access/ChatAccessSection.tsx"]) {
+    const source = await read(file);
+    assert.ok(!/\bfetch\s*\(/u.test(source), `${file} 不应直接发起网络请求`);
+  }
 });

@@ -1,0 +1,63 @@
+{
+  "id": "internal-chat",
+  "name": "内部聊天",
+  "description": "连接公司内部聊天工具的本地渠道适配器",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "capabilities": [
+    "text"
+  ],
+  "command": [
+    "node",
+    "adapter.js"
+  ],
+  "config": [
+    {
+      "key": "baseUrl",
+      "label": "内部服务地址",
+      "type": "string",
+      "required": true,
+      "default": "http://127.0.0.1:17890",
+      "placeholder": "http://127.0.0.1:17890",
+      "pattern": "^https?://",
+      "description": "适配器访问内部聊天工具的地址。"
+    },
+    {
+      "key": "target",
+      "label": "指定联系人/群",
+      "type": "string",
+      "required": true,
+      "description": "适配器监听和回复的目标会话标识或名称。"
+    },
+    {
+      "key": "token",
+      "label": "访问令牌",
+      "type": "secret",
+      "required": true
+    },
+    {
+      "key": "pollIntervalMs",
+      "label": "轮询间隔（毫秒）",
+      "type": "number",
+      "default": 1000,
+      "min": 200,
+      "max": 60000
+    },
+    {
+      "key": "targetType",
+      "label": "目标类型",
+      "type": "select",
+      "default": "private",
+      "options": [
+        {
+          "value": "private",
+          "label": "联系人"
+        },
+        {
+          "value": "group",
+          "label": "群"
+        }
+      ]
+    }
+  ]
+}

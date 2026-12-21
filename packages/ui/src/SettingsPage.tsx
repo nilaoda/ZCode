@@ -101,6 +101,7 @@ import { WorkspaceFileSearchSection } from "@/settings/WorkspaceFileSearchSectio
 import { MemorySettingsPage } from "@/settings/MemorySettingsSection.js";
 import { PersonalizationSection } from "@/settings/PersonalizationSection.js";
 import { BrowserSettingsSection } from "@/settings/BrowserSettingsSection.js";
+import { ChatAccessSection } from "@/chat-access/index.js";
 import { ComputerUseSection } from "@/settings/ComputerUseSection.js";
 import { ShortcutSettingsSection } from "@/settings/ShortcutSettingsSection.js";
 import {
@@ -2087,6 +2088,11 @@ export function SettingsPage({
                                   setPendingModelProviderTarget(undefined)
                                 }
                               />
+                            </ServiceProvider>
+                          ) : activeSection === "chatAccess" ? (
+                            <ServiceProvider services={localHostServices}>
+                              {/* 聊天接入只绑定本机聊天工具，与模型配置一样固定使用本机 Host 服务。 */}
+                              <ChatAccessSection />
                             </ServiceProvider>
                           ) : activeSection === "personalization" ? (
                             // 个性化指令编辑的是本机 ~/.zcode/AGENTS.md（Agent 实际读取的文件）。

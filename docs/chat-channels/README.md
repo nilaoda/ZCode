@@ -1,0 +1,60 @@
+# 聊天接入（Chat Channels）
+
+Local 版通过“渠道插件”把聊天工具接进 ZCode：ZCode 只提供任务、会话、命令、权限审批和状态管理，具体聊天软件的收发由独立适配器进程实现。
+
+## 产品术语
+
+- 设置页入口：**设置 › 聊天接入**。
+- 一个“接入”（内部实现沿用 Bots 的配置结构）对应一个渠道插件配置实例。
+- 界面不出现“机器人 / Bot”字样；绑定说明统一使用“在内部聊天工具中，向配置的联系人或群发送绑定命令”。
+- ZCode 不关心底层是联系人的单聊还是群会话，只保存适配器上报的 `conversationId` 作为回复目标，`userId` 作为绑定和去重身份。
+
+## 渠道插件目录
+
+```text
+<ZCode 数据目录>/.zcode/chat-channels/<plugin-id>/
+  channel.json          # 插件清单，按 manifest.schema.json 校验
+  adapter.js / adapter  # 渠道插件清单 command 指向的入口
+```
+
+插件数据目录（游标、缓存等）由宿主创建并传给适配器：
+
+```text
+<ZCode 数据目录>/.zcode/chat-channels-data/<connectionId>/
+```
+
+## 协议
+
+- 传输：宿主启动 `channel.json` 的 `command`，工作目录固定为插件目录，不经过 shell；通过 stdin/stdout 传递 NDJSON JSON-RPC 2.0；stderr 仅作诊断日志转发。
+- 版本：`apiVersion: 1`，仅纯文本单会话（`capabilities: ["text"]`）。
+- 宿主 → 适配器请求：`initialize`、`test`、`outbound.send`、`shutdown`。
+- 适配器 → 宿主请求：`inbound.message`。
+- 适配器 → 宿主通知：`status`、`log`。
+- `inbound.message` 的应答代表宿主已接受该消息（可能 `duplicate: true`）；适配器收到 `ok: true` 后才能推进自己的游标/删除待发记录。宿主内部失败返回 JSON-RPC error（`-32000`，`data.retryable`）。
+- `outbound.send` 超长文本由适配器按聊天工具限制拆分；相同 `messageId` 重试必须幂等。宿主对 `retryable: true`、请求超时和传输错误最多重试 3 次（0/500/1500ms）。
+- 进程退出或 `initialize` 失败：宿主将接入标记为错误并按 1s/2s/4s…最长 30s 退避重启（仅启用状态）。
+- 单进程崩溃不影响 ZCode 主进程；退出前宿主发送 `shutdown`，2 秒超时后终止进程。
+
+## 绑定与权限
+
+- `/bind <code>` 仍由用户在配置的联系人或群中发送；`code` 30 秒有效。
+- 绑定成功后只接受该 `userId` 的 `inbound.message`；其他用户的输入被拒绝。
+- `allowedWorkspaces`、`allowedCommands`、`replyMode` 沿用上游 Bots 语义；纯文本渠道只支持编号选项回复，不支持飞书流式卡片。
+- 纯文本交互：权限审批、`AskUserQuestion`、`ExitPlanMode` 输出为编号文本，用户回复数字或命令完成选择；`0` 取消。
+
+## 安全与零公网出站
+
+- Local 版不包含 Telegram / 飞书 / Lark / 微信 / Webhook 等公网渠道实现；核心只加载本地渠道插件。
+- 插件为可信本地代码，由用户/管理员放入本机目录；ZCode 不自动下载插件，不建立公网连接。
+- 插件配置中的 `secret` 字段存 `CredentialService`（JSON 密钥表），不写入 `bot-config.v3.json` 明文；界面不回显密钥值。
+
+## Schema 下载
+
+设置 › 聊天接入 › “渠道插件与 Schema” 弹窗提供 `zcode-chat-channel-schema-v1.zip` 下载，包含：
+
+- `manifest.schema.json`
+- `protocol.schema.json`
+- `README.md`
+- `examples/channel.json`
+
+Schema 资源内嵌在本地服务中，由 `platform.saveFile` 保存，不访问网络。
