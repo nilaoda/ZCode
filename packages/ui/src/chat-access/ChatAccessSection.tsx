@@ -156,6 +156,7 @@ export function ChatAccessSection() {
     if (!botsService || !wizard || wizard.step !== 3 || !wizard.botId) return undefined;
     let cancelled = false;
     const timer = window.setInterval(() => {
+      if (wizard.bindCode && Date.now() >= wizard.bindCode.expiresAt) return;
       void reloadConfig()
         .then((next) => {
           if (cancelled || !next) return;

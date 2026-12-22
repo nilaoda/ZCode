@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Copy, FolderOpen, LoaderCircle, RefreshCw, Settings2, Trash2 } from "lucide-react";
 import type {
   BotConfig,
   BotRuntimeInfo,
   BotsConfigFile,
   BotWorkspaceRef,
+  ChatChannelPluginConfigField,
   ChatChannelPluginConfigValue,
   ChatChannelPluginDescriptor,
 } from "@zcode/shared";
@@ -32,6 +33,7 @@ import {
 } from "./channelConfig.js";
 
 const BIND_POLL_INTERVAL_MS = 500;
+const EMPTY_PLUGIN_FIELDS: readonly ChatChannelPluginConfigField[] = [];
 
 export function BotDetailPanel({
   bot,
@@ -66,7 +68,8 @@ export function BotDetailPanel({
     [bot.pluginId, plugins],
   );
   const pluginReady = Boolean(plugin && plugin.status === "ok");
-  const pluginFields = useMemo(() => plugin?.config ?? [], [plugin]);
+  const pluginFields = useMemo(() => plugin?.config ?? EMPTY_PLUGIN_FIELDS, [plugin]);
+  const pluginFieldsSignature = useMemo(() => JSON.stringify(pluginFields), [pluginFields]);
   const [configDraft, setConfigDraft] = useState(() =>
     createChannelConfigDraft(pluginFields, bot.pluginConfig),
   );
@@ -78,14 +81,15 @@ export function BotDetailPanel({
   const [error, setError] = useState<string | null>(null);
   const [bindCode, setBindCode] = useState<{ code: string; expiresAt: number } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const initializedPluginFieldsSignatureRef = useRef(pluginFieldsSignature);
 
   useEffect(() => {
+    // 只在渠道插件表单字段实际变化时重新初始化草稿；
+    // 绑定/状态轮询会返回新的 bot 对象，不能覆盖用户正在编辑的草稿。
+    if (initializedPluginFieldsSignatureRef.current === pluginFieldsSignature) return;
+    initializedPluginFieldsSignatureRef.current = pluginFieldsSignature;
     setConfigDraft(createChannelConfigDraft(pluginFields, bot.pluginConfig));
-  }, [bot.id, bot.pluginConfig, pluginFields]);
-
-  useEffect(() => {
-    setNameDraft(bot.name);
-  }, [bot.name]);
+  }, [bot.pluginConfig, pluginFields, pluginFieldsSignature]);
 
   useEffect(() => {
     if (!bindCode) return undefined;
@@ -97,6 +101,7 @@ export function BotDetailPanel({
     if (!bindCode || !botsService) return undefined;
     let cancelled = false;
     const timer = window.setInterval(() => {
+      if (Date.now() >= bindCode.expiresAt) return;
       void onRefreshConfig()
         .then((next) => {
           if (cancelled || !next) return;
@@ -127,6 +132,7 @@ export function BotDetailPanel({
         });
         onReplaceBot(saved);
         setSecretDraft({});
+        if (patch.name !== undefined) setNameDraft(saved.name);
         if (successMessage) toast(successMessage);
         void onStatusRefresh();
         return saved;
@@ -416,9 +422,12 @@ export function BotDetailPanel({
               disabled={saving}
               onChange={(event) => setNameDraft(event.currentTarget.value)}
               onBlur={() => {
-                const name = nameDraft.trim();
-                if (name === bot.name) return;
-                void saveBotPatch({ name: name || plugin?.name || bot.id });
+                const name = nameDraft.trim() || plugin?.name || bot.id;
+                if (name === bot.name) {
+                  if (nameDraft !== name) setNameDraft(name);
+                  return;
+                }
+                void saveBotPatch({ name });
               }}
               className="w-48"
             />
