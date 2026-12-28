@@ -10,6 +10,7 @@ import {
 import { parseEnvConfig } from "../src/config/env-config.adapter.js";
 import {
   addSuppressedBuiltinInFileConfig,
+  getDefaultConfigPath,
   loadFileConfig,
   removePluginFromFileConfig,
   removeSuppressedBuiltinInFileConfig,
@@ -18,7 +19,7 @@ import {
 } from "../src/config/file-config.adapter.js";
 import * as fsPromises from "node:fs/promises";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -47,6 +48,42 @@ function captureConfigLogger() {
 }
 
 describe("config adapters", () => {
+  it("resolves the default user config beneath the data base dir without moving session storage", async () => {
+    const dataBaseDir = await mkdtemp(join(tmpdir(), "zcode-user-config-root-"));
+    try {
+      const env = { ZCODE_DATA_BASE_DIR: dataBaseDir };
+      const expectedPath = join(dataBaseDir, ".zcode", "cli", "config.json");
+      expect(getDefaultConfigPath(env)).toBe(expectedPath);
+      expect(getDefaultConfigPath({})).toBe(join(homedir(), ".zcode", "cli", "config.json"));
+      expect(getDefaultConfigPath({ HOME: join(dataBaseDir, "ignored-home") })).toBe(
+        join(homedir(), ".zcode", "cli", "config.json"),
+      );
+      expect(loadFileConfig(undefined, { env }).path).toBe(expectedPath);
+
+      await mkdir(join(dataBaseDir, ".zcode", "cli"), { recursive: true });
+      await writeFile(
+        expectedPath,
+        JSON.stringify({
+          mcp: { servers: { local: { type: "stdio", command: "local-mcp" } } },
+        }),
+      );
+
+      const result = createConfig({ env });
+      expect(result.sources.user.path).toBe(expectedPath);
+      expect(result.sources.user.loaded).toBe(true);
+      expect(result.config.mcp.servers.local).toMatchObject({ command: "local-mcp" });
+      expect(result.config.storage.dir).toBe("~/.zcode");
+      expect(result.config.storage.sessionDbPath).toBe("~/.zcode/cli/db/db.sqlite");
+
+      const explicitPath = join(dataBaseDir, "explicit.json");
+      expect(createConfig({ env, userConfigPath: explicitPath }).sources.user.path).toBe(
+        explicitPath,
+      );
+    } finally {
+      await rm(dataBaseDir, { recursive: true, force: true });
+    }
+  });
+
   it("resets legacy visualize flags per config once and preserves later opt-in", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-visualize-migration-"));
     const userConfigPath = join(root, "user.json");

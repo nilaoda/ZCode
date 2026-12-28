@@ -124,8 +124,9 @@ Windows 安装包不会禁止用户选择任意安装目录。为覆盖历史版
 3. 保存成功后进入待重启状态；目标产品态应阻止继续向旧 App 数据目录写入。
 4. 目标目录已有 ZCode 数据时拒绝迁移，不做逐文件或 SQLite 合并。
 5. 完整冷重启后，迁移前任务历史仍可见，并且可以在同一任务中继续对话。
-6. `dataBaseDir` 只改变 App 数据目录；CLI 用户资源仍使用 `<HOME>/.zcode/cli`，项目内
-   `.zcode/*` 也保持原路径。
+6. `dataBaseDir` 改变 App 数据目录；Local 构建中 CLI 用户配置按 `ZCODE_DATA_BASE_DIR` 从
+   `<数据根>/cli/config.json` 读取，CLI 会话库默认仍为 `<HOME>/.zcode/cli/db/db.sqlite`
+   以兼容历史会话；项目内 `.zcode/*` 保持原路径（见 `docs/specs/local-cli-user-config-root.md`）。
 
 首个自动化 case `CDD01` 暂不修改上述产品行为，只验证当前可安全执行的代表路径：Desktop
 本地 `desktop-continuous`、任务已空闲、目标目录为空、保存后不再执行任何业务操作并立即完整
@@ -145,7 +146,7 @@ new App root
           +--> old task history is visible
           +--> same task accepts a follow-up
           +--> App task-index writes stay under the new root
-          +--> CLI stays under <HOME>/.zcode/cli
+          +--> CLI session DB stays at <HOME>/.zcode/cli/db/db.sqlite
 ```
 
 `CDD01` 的 idle 与立即重启是测试前置/时序约束，不代表当前产品已经机械阻止 busy 迁移或保存后的

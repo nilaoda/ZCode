@@ -6,7 +6,12 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { RuntimeConfigPatch, UiLocale } from "@zcode/contracts";
 import { z } from "zod";
-import { withFileLock } from "@zcode/shared/node";
+import {
+  resolveZCodeUserRootDir,
+  withFileLock,
+  ZCODE_DATA_BASE_DIR_ENV,
+  ZCODE_DESKTOP_HOME_DIR_ENV,
+} from "@zcode/shared/node";
 import {
   CANONICAL_CUA_PLUGIN_ID,
   canonicalizePluginId,
@@ -20,6 +25,7 @@ interface FileConfigOptions {
   baseDir?: string;
   configFileName?: string;
   scope?: "user" | "project";
+  env?: Record<string, string | undefined>;
 }
 
 export interface LoadedConfig {
@@ -60,7 +66,15 @@ export const VISUALIZE_PLUGIN_ID = "visualize@zcode-plugins-official";
 const VISUALIZE_MIGRATION_KEY = "visualizeDefaultOffMigrated";
 
 const DEFAULT_CONFIG_FILE = "config.json";
-const DEFAULT_BASE_DIR = "~/.zcode/cli";
+
+/** CLI 用户配置目录：设置数据根时跟随数据根；未设置时保持官方版 `~/.zcode/cli` 行为。 */
+function getDefaultConfigDir(env: Record<string, string | undefined> = process.env): string {
+  const dataBaseDir =
+    env[ZCODE_DATA_BASE_DIR_ENV]?.trim() || env[ZCODE_DESKTOP_HOME_DIR_ENV]?.trim();
+  return dataBaseDir
+    ? join(resolveZCodeUserRootDir(env), "cli")
+    : join(homedir(), ".zcode", "cli");
+}
 
 /**
  * Resolve path with ~ expansion
@@ -79,7 +93,7 @@ export function loadFileConfig(filePath?: string, options: FileConfigOptions = {
   const resolvedPath = filePath
     ? resolvePath(filePath)
     : join(
-        resolvePath(options.baseDir ?? DEFAULT_BASE_DIR),
+        resolvePath(options.baseDir ?? getDefaultConfigDir(options.env)),
         options.configFileName ?? DEFAULT_CONFIG_FILE,
       );
 
@@ -516,8 +530,10 @@ export async function removeSuppressedBuiltinInFileConfig(
 /**
  * Get default config file path
  */
-export function getDefaultConfigPath(): string {
-  return join(resolvePath(DEFAULT_BASE_DIR), DEFAULT_CONFIG_FILE);
+export function getDefaultConfigPath(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return join(getDefaultConfigDir(env), DEFAULT_CONFIG_FILE);
 }
 
 /**

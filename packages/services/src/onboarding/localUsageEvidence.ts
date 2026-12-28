@@ -2,6 +2,11 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import {
+  resolveZCodeUserRootDir,
+  ZCODE_DATA_BASE_DIR_ENV,
+  ZCODE_DESKTOP_HOME_DIR_ENV,
+} from "@zcode/shared/node";
 
 /**
  * 引导资格的"本机使用证据"判定（docs/onboarding-record-spec.md §4）。
@@ -17,8 +22,8 @@ import { DatabaseSync } from "node:sqlite";
  *    解析规则，无法确定按"未知"跳过）：
  *    - env ZCODE_SESSION_DB_PATH / ZCODE_SESSION_DB（双别名并存时按 env 键序取
  *      后者，与 CLI env adapter 的赋值顺序一致）；
- *    - ~/.zcode/cli/config.json 的 storage.sessionDbPath（CLI createConfig 默认
- *      位置在 home，不随 App dataBaseDir 迁移）；
+ *    - `<数据根>/cli/config.json` 的 storage.sessionDbPath（CLI createConfig 的 user
+ *      config 位置：设置数据根时跟随数据根，否则为 ~/.zcode/cli/config.json）；
  *    - 默认 ~/.zcode/cli/db/db.sqlite（homedir 展开）。
  *    值为相对路径时按未知跳过本证据源（CLI 按各工作区 cwd 解析，host 无法镜像）；
  *    project 级配置覆盖同样视为未知（已知限制，spec §4）。
@@ -68,7 +73,7 @@ export interface ResolveAgentSessionDbPathOptions {
   env?: NodeJS.ProcessEnv;
   /** 默认 os.homedir()。 */
   homedirPath?: string;
-  /** 默认 ~/.zcode/cli/config.json（CLI createConfig 的默认 user config 位置）。 */
+  /** 默认 CLI createConfig 的 user config 位置（设置数据根时为 `<数据根>/cli/config.json`）。 */
   userConfigPath?: string;
   readConfigFile?: (path: string) => Promise<string>;
 }
@@ -89,9 +94,12 @@ export async function resolveAgentSessionDbPath(
   const fromEnv = pickEnvSessionDbPath(env);
   if (fromEnv) return resolveMirroredSessionDbPath(fromEnv, home);
 
-  // CLI createConfig 的默认 user config 位置在 home（~/.zcode/cli/config.json），
-  // 与 App dataBaseDir 无关（评审三轮 CR-01 第 1 条，zcode-protocol-entrypoint 实证）。
-  const userConfigPath = options.userConfigPath ?? join(home, ".zcode", "cli", "config.json");
+  // 与 CLI createConfig 的 user config 位置保持一致：设置数据根时跟随数据根，
+  // 未设置时仍读取家目录下的 ~/.zcode/cli/config.json。
+  const dataBaseDir =
+    env[ZCODE_DATA_BASE_DIR_ENV]?.trim() || env[ZCODE_DESKTOP_HOME_DIR_ENV]?.trim();
+  const userRoot = dataBaseDir ? resolveZCodeUserRootDir(env) : join(home, ".zcode");
+  const userConfigPath = options.userConfigPath ?? join(userRoot, "cli", "config.json");
   let raw: string;
   try {
     raw = await readConfigFile(userConfigPath);

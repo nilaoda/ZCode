@@ -188,6 +188,14 @@ test("fork: 数据根隔离补丁保留（设置/记忆/迁移/导出日志）",
   );
   const exportLogs = await read("packages/desktop/src/main/exportLogs.ts");
   assert.ok(exportLogs.includes("resolveZCodeUserRootDir()"));
+  const fileConfig = await read(
+    "apps/zcode-cli/packages/adapters/src/config/file-config.adapter.ts",
+  );
+  assert.ok(
+    fileConfig.includes("resolveZCodeUserRootDir") &&
+      fileConfig.includes("ZCODE_DATA_BASE_DIR_ENV"),
+    "CLI 用户配置路径必须跟随数据根",
+  );
 });
 
 test("fork: 供应商模板与 Gen UI 白名单保持本地化", async () => {

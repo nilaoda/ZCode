@@ -317,7 +317,7 @@ tag 或 PR 自动消耗构建资源。全部从 Actions 页面点 **Run workflow
 `packages/desktop/src/main/desktopRuntimeEnv.ts`、`packages/desktop/src/main/index.ts:261-272`。
 
 **用户级配置与日志也已隔离**。仓库里原本散落着大量按真实家目录解析的 `~/.zcode/**`
-路径（用户命令、技能、插件、CLI 配置与 MCP 配置、AGENTS.md、会话库、日志、rollout、
+路径（用户命令、技能、插件、CLI 配置与 MCP 配置、AGENTS.md、日志、rollout、
 workflows、hook 信任库等），它们不会跟随自定义数据根。现已统一收敛到
 `@zcode/shared/node` 的 `resolveZCodeUserRootDir()`：
 
@@ -327,9 +327,13 @@ workflows、hook 信任库等），它们不会跟随自定义数据根。现已
 | `~/.zcode/skills`、`~/.zcode/plugins`  | `<数据根>/…`                | 用户级技能与插件         |
 | `~/.zcode/cli/config.json`             | `<数据根>/cli/config.json`  | CLI 与 MCP 用户配置      |
 | `~/.zcode/AGENTS.md`                   | `<数据根>/AGENTS.md`        | 用户级指令               |
-| `~/.zcode/cli/db/db.sqlite`            | `<数据根>/cli/db/db.sqlite` | CLI 会话库               |
+| `~/.zcode/cli/db/db.sqlite`            | 保持 `~/.zcode/cli/db/db.sqlite` | CLI 会话库（兼容历史会话，暂不迁移） |
 | `~/.zcode/cli/log`、`rollout`、`debug` | `<数据根>/…`                | 日志与轨迹               |
 | `~/.zcode/workflows`、`security/…`     | `<数据根>/…`                | 脚本工作流与 hook 信任库 |
+
+> CLI 用户配置（含 `mcp.servers`）由 CLI 按 `ZCODE_DATA_BASE_DIR` 从 `<数据根>/cli/config.json` 读取；
+> CLI 会话库默认路径保持不变，避免影响历史会话读取。详见
+> [local-cli-user-config-root.md](specs/local-cli-user-config-root.md)。
 
 **仍然共用（刻意不改）**：
 

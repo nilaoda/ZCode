@@ -9,11 +9,12 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable, Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
+import { createConfig } from "@zcode/adapters/config";
 import { createNodeLoggerFactory } from "@zcode/adapters/logging";
 import {
   createInMemorySessionEventStore,
@@ -47,6 +48,7 @@ import {
   type WorkflowRunSnapshot,
 } from "@zcode/contracts";
 import { resolveLatestSession, runZCodeProtocolAgent } from "../src/index.js";
+import { getSessionDbPath } from "../src/app/session-store.js";
 import { ProductProjection } from "../src/zcode-protocol-v4/product-projection.js";
 import { synthesizeEventsFromMessages } from "../src/zcode-protocol-v4/transcript-hydration.js";
 import {
@@ -3047,6 +3049,16 @@ describe("session persistence", () => {
     } finally {
       store.close();
       await rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the historical session database path when a custom data base dir is set", async () => {
+    const dataBaseDir = await mkdtemp(join(tmpdir(), "zcode-session-db-compat-"));
+    try {
+      const config = createConfig({ env: { ZCODE_DATA_BASE_DIR: dataBaseDir } });
+      expect(getSessionDbPath(config)).toBe(join(homedir(), ".zcode", "cli", "db", "db.sqlite"));
+    } finally {
+      await rm(dataBaseDir, { recursive: true, force: true });
     }
   });
 });
