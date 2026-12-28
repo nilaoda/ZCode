@@ -6,15 +6,18 @@ import {
   chatChannelOutboundSendResultSchema,
   chatChannelInitializeParamsSchema,
   chatChannelTestResultSchema,
+  chatChannelTurnStartedNotificationSchema,
   type BotConfig,
   type BotOutboundMessage,
   type BotProvider,
   type BotProviderCallbackResult,
   type BotRuntimeInfo,
   type BotsConfigFile,
+  type ChatChannelInitializeBinding,
   type ChatChannelPluginConfigValue,
   type ChatChannelPluginManifest,
   type ChatChannelStatusNotification,
+  type ChatChannelTurnStartedNotification,
 } from "@zcode/shared";
 import type { ICredentialService } from "#src/credential/credential.js";
 import {
@@ -33,7 +36,9 @@ import {
 } from "./manifest.js";
 import {
   AdapterRequestError,
+  ChatChannelHostError,
   createAdapterProcess,
+  createHostRuntimeGoneError,
   type AdapterProcess,
 } from "./adapterProcess.js";
 
@@ -41,12 +46,27 @@ const INITIALIZE_TIMEOUT_MS = 10_000;
 const TEST_TIMEOUT_MS = 15_000;
 const OUTBOUND_SEND_TIMEOUT_MS = 30_000;
 const RETRY_DELAYS_MS = [0, 500, 1_500] as const;
-const RETRYABLE_SEND_ERROR_CODES = new Set([-32000]);
 
 async function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+export interface BotChannelPluginIdentity {
+  providerUserId?: string;
+  displayName?: string;
+  binding?: ChatChannelInitializeBinding;
+}
+
+function isRetryableAdapterError(error: unknown): boolean {
+  if (!(error instanceof AdapterRequestError)) return true;
+  const data = error.data;
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    (data as { retryable?: unknown }).retryable === true
+  );
 }
 
 async function initializeAdapter(
@@ -58,8 +78,10 @@ async function initializeAdapter(
     secrets: Record<string, string>;
     dataPath: string;
     locale: string;
+    identity?: BotChannelPluginIdentity;
   },
 ): Promise<void> {
+  const identity = params.identity;
   const validated = chatChannelInitializeParamsSchema.parse({
     apiVersion: CHAT_CHANNEL_PLUGIN_API_VERSION,
     pluginId: params.pluginId,
@@ -68,6 +90,9 @@ async function initializeAdapter(
     secrets: params.secrets,
     dataPath: params.dataPath,
     locale: params.locale,
+    ...(identity?.providerUserId ? { providerUserId: identity.providerUserId } : {}),
+    ...(identity?.displayName ? { displayName: identity.displayName } : {}),
+    ...(identity?.binding ? { binding: identity.binding } : {}),
   });
   const result = await process.request("initialize", validated, INITIALIZE_TIMEOUT_MS);
   if (!result || typeof result !== "object" || (result as { ok?: unknown }).ok !== true) {
@@ -113,6 +138,7 @@ export async function loadPluginSecrets(
 export interface BotChannelPluginRuntimeDeps {
   credentialService: Pick<ICredentialService, "load">;
   readConfig(): Promise<BotsConfigFile>;
+  readPluginIdentity?(bot: BotConfig): Promise<BotChannelPluginIdentity>;
   processProviderCallback(
     provider: BotProvider,
     payload: unknown,
@@ -137,6 +163,7 @@ export interface BotChannelPluginRuntime {
   scheduleRefresh(config?: BotsConfigFile): void;
   stopBot(botId: string): void;
   send(bot: BotConfig, message: BotOutboundMessage): Promise<void>;
+  notifyTurnStarted(botId: string, params: ChatChannelTurnStartedNotification): void;
   testBot(bot: BotConfig): Promise<{ ok: boolean; message: string }>;
   testDraft(params: {
     pluginId: string;
@@ -153,6 +180,24 @@ export function createBotChannelPluginRuntime(
   const refreshQueue = createLatestRuntimeRefreshQueue();
   let disposed = false;
   const locale = () => deps.locale?.() || "zh-CN";
+
+  const pluginLogPrefix = (pluginId: string, botId?: string) =>
+    botId ? `[plugin:${pluginId}] bot=${botId}` : `[plugin:${pluginId}]`;
+  const forwardPluginLog = (
+    pluginId: string,
+    botId: string | undefined,
+    level: "debug" | "info" | "warn" | "error",
+    message: string,
+    data?: unknown,
+  ) => {
+    const text = data ? `${message} ${String(data)}` : message;
+    const line = `${pluginLogPrefix(pluginId, botId)} ${text}`;
+    if (level === "debug") deps.logger.debug(undefined, line);
+    else if (level === "info") deps.logger.info(undefined, line);
+    else if (level === "warn") deps.logger.warn(undefined, line);
+    else if (deps.logger.error) deps.logger.error(undefined, line);
+    else deps.logger.warn(undefined, line);
+  };
 
   const setStatus = (
     bot: Pick<BotConfig, "id" | "provider">,
@@ -171,6 +216,7 @@ export function createBotChannelPluginRuntime(
     bot: BotConfig,
     manifest: ChatChannelPluginManifest | undefined,
     secrets: Record<string, string>,
+    identity: BotChannelPluginIdentity,
   ): Promise<string> {
     return createBotConnectionFingerprint([
       bot.provider,
@@ -181,8 +227,19 @@ export function createBotChannelPluginRuntime(
       JSON.stringify(bot.pluginConfig ?? {}),
       JSON.stringify(secrets),
       bot.providerUserId ?? "",
+      JSON.stringify(identity),
       bot.enabled ? "1" : "0",
     ]);
+  }
+
+  async function resolvePluginIdentity(bot: BotConfig): Promise<BotChannelPluginIdentity> {
+    if (deps.readPluginIdentity) {
+      return await deps.readPluginIdentity(bot);
+    }
+    return {
+      ...(bot.providerUserId?.trim() ? { providerUserId: bot.providerUserId.trim() } : {}),
+      ...(bot.displayName?.trim() ? { displayName: bot.displayName.trim() } : {}),
+    };
   }
 
   async function runBot(
@@ -191,6 +248,7 @@ export function createBotChannelPluginRuntime(
     manifest: ChatChannelPluginManifest,
     config: Record<string, ChatChannelPluginConfigValue>,
     secrets: Record<string, string>,
+    identity: BotChannelPluginIdentity,
     entry: RuntimeEntry,
     signal: AbortSignal,
   ): Promise<void> {
@@ -227,17 +285,42 @@ export function createBotChannelPluginRuntime(
           dataPath,
           locale: locale(),
           onInboundMessage: async (params) => {
-            await deps.processProviderCallback(bot.provider, { botId: bot.id, message: params });
+            if (disposed || signal.aborted || entry.process?.exited) {
+              throw createHostRuntimeGoneError({
+                hasRuntime: entries.get(bot.id) === entry,
+                hasProcess: Boolean(entry.process),
+                processExited: Boolean(entry.process?.exited),
+                controllerAborted: signal.aborted,
+                pid: entry.process?.pid ?? null,
+              });
+            }
+            const result = await deps.processProviderCallback(bot.provider, {
+              botId: bot.id,
+              message: params,
+            });
+            if (!result.ok) {
+              if (result.retryable) {
+                throw new ChatChannelHostError("宿主暂时无法处理消息，请稍后重试", {
+                  kind: "host_busy",
+                  retryable: true,
+                  selfHeal: "wait",
+                  detail: { status: result.status ?? null },
+                });
+              }
+              throw new ChatChannelHostError("宿主未能接受该消息", {
+                kind: result.status === 400 ? "config_invalid" : "provider_failed",
+                retryable: false,
+                selfHeal: null,
+                detail: { status: result.status ?? null },
+              });
+            }
           },
           onStatus: (status) => {
             if (status.status === "connected") consecutiveFailures = 0;
             setStatus(bot, mapPluginStatus(status.status), status.message);
           },
           onLog: (level, message, data) => {
-            const text = data ? `${message} ${data}` : message;
-            if (level === "debug") deps.logger.debug(undefined, `[plugin:${pluginId}] ${text}`);
-            else if (level === "info") deps.logger.info(undefined, `[plugin:${pluginId}] ${text}`);
-            else deps.logger.warn(undefined, `[plugin:${pluginId}] ${text}`);
+            forwardPluginLog(pluginId, bot.id, level, message, data);
           },
         });
         entry.process = process;
@@ -248,6 +331,7 @@ export function createBotChannelPluginRuntime(
           secrets,
           dataPath,
           locale: locale(),
+          identity,
         });
         await process.closed;
         if (signal.aborted) break;
@@ -297,6 +381,7 @@ export function createBotChannelPluginRuntime(
         manifest: ChatChannelPluginManifest;
         config: Record<string, ChatChannelPluginConfigValue>;
         secrets: Record<string, string>;
+        identity: BotChannelPluginIdentity;
         fingerprint: string;
       }
     >();
@@ -335,13 +420,26 @@ export function createBotChannelPluginRuntime(
         setStatus(bot, "error", error instanceof Error ? error.message : String(error));
         continue;
       }
-      const fingerprint = await computeFingerprint(bot, found.manifest, validated.secrets);
+      let identity: BotChannelPluginIdentity;
+      try {
+        identity = await resolvePluginIdentity(bot);
+      } catch (error) {
+        setStatus(bot, "error", error instanceof Error ? error.message : String(error));
+        continue;
+      }
+      const fingerprint = await computeFingerprint(
+        bot,
+        found.manifest,
+        validated.secrets,
+        identity,
+      );
       desired.set(bot.id, {
         bot,
         pluginDir: found.descriptor.pluginDir,
         manifest: found.manifest,
         config: validated.config,
         secrets: validated.secrets,
+        identity,
         fingerprint,
       });
     }
@@ -378,6 +476,7 @@ export function createBotChannelPluginRuntime(
         target.manifest,
         target.config,
         target.secrets,
+        target.identity,
         entry,
         controller.signal,
       )
@@ -448,12 +547,8 @@ export function createBotChannelPluginRuntime(
         locale: locale(),
         onInboundMessage: async () => undefined,
         onStatus: () => undefined,
-        onLog: (level, message) => {
-          if (level === "debug")
-            deps.logger.debug(undefined, `[plugin:${found.manifest!.id}] ${message}`);
-          else if (level === "info")
-            deps.logger.info(undefined, `[plugin:${found.manifest!.id}] ${message}`);
-          else deps.logger.warn(undefined, `[plugin:${found.manifest!.id}] ${message}`);
+        onLog: (level, message, data) => {
+          forwardPluginLog(found.manifest!.id, undefined, level, message, data);
         },
       });
       await initializeAdapter(process, {
@@ -502,8 +597,23 @@ export function createBotChannelPluginRuntime(
   async function send(bot: BotConfig, message: BotOutboundMessage): Promise<void> {
     const entry = entries.get(bot.id);
     const process = entry?.process;
+    const hasRuntime = Boolean(entry);
+    const hasProcess = Boolean(process);
+    const processExited = Boolean(process?.exited);
+    const controllerAborted = Boolean(entry?.controller.signal.aborted);
+    const pid = process?.pid ?? null;
     if (!entry || !process || entry.controller.signal.aborted || process.exited) {
-      throw new Error("渠道适配器未运行，请检查接入状态");
+      deps.logger.warn(
+        undefined,
+        `event=chat_channel.send_gate_failed bot=${bot.id} hasRuntime=${hasRuntime} hasProcess=${hasProcess} processExited=${processExited} controllerAborted=${controllerAborted} pid=${pid ?? 0}`,
+      );
+      throw createHostRuntimeGoneError({
+        hasRuntime,
+        hasProcess,
+        processExited,
+        controllerAborted,
+        pid,
+      });
     }
     const conversationId = message.providerUserId;
     const userId = bot.providerUserId?.trim() || conversationId;
@@ -530,15 +640,7 @@ export function createBotChannelPluginRuntime(
         }
         lastError = error;
       } catch (error) {
-        if (
-          error instanceof AdapterRequestError &&
-          RETRYABLE_SEND_ERROR_CODES.has(error.code) &&
-          attempt < RETRY_DELAYS_MS.length - 1
-        ) {
-          lastError = error;
-          continue;
-        }
-        if (attempt < RETRY_DELAYS_MS.length - 1 && !(error instanceof AdapterRequestError)) {
+        if (attempt < RETRY_DELAYS_MS.length - 1 && isRetryableAdapterError(error)) {
           lastError = error instanceof Error ? error : new Error(String(error));
           continue;
         }
@@ -546,6 +648,15 @@ export function createBotChannelPluginRuntime(
       }
     }
     throw lastError ?? new Error("渠道消息发送失败");
+  }
+
+  function notifyTurnStarted(botId: string, params: ChatChannelTurnStartedNotification): void {
+    const parsed = chatChannelTurnStartedNotificationSchema.safeParse(params);
+    if (!parsed.success) return;
+    const entry = entries.get(botId);
+    const process = entry?.process;
+    if (!entry || !process || entry.controller.signal.aborted || process.exited) return;
+    process.notify("turn_started", parsed.data);
   }
 
   return {
@@ -560,6 +671,7 @@ export function createBotChannelPluginRuntime(
       entries.get(botId)?.controller.abort();
     },
     send,
+    notifyTurnStarted,
     testBot,
     testDraft,
     async dispose() {

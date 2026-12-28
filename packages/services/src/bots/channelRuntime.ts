@@ -15,6 +15,7 @@ export interface BotRuntimeLogger {
   debug(traceId: string | undefined, message: string): void;
   info(traceId: string | undefined, message: string): void;
   warn(traceId: string | undefined, message: string): void;
+  error?(traceId: string | undefined, message: string): void;
 }
 
 export interface BotRuntimeStatusSink {

@@ -475,6 +475,8 @@ export interface BotsStateFile {
 export interface BotRuntimeInfo {
   /** 最近一次消息投递错误；独立于长连接状态，成功投递后清除。 */
   deliveryError?: string;
+  /** 最近一次投递错误的机器可读分类。 */
+  deliveryErrorKind?: import("./chat-channels/index.js").ChatChannelErrorKind;
   /** 当前进程保留的失败单聊回复；显式重试可能重复此前已收到的内容。 */
   deliveryRetryId?: string;
   botId: string;
@@ -719,6 +721,8 @@ export interface BotProviderCallbackResult {
   replies: BotOutboundMessage[];
   responseBody?: unknown;
   status?: number;
+  /** 同一条消息稍后重投是否可能成功；仅渠道插件入站错误映射使用。 */
+  retryable?: boolean;
 }
 
 export const botAllowedCommandsSchema = z

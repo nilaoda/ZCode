@@ -1,9 +1,11 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import {
+  chatChannelErrorDataSchema,
   chatChannelInboundMessageParamsSchema,
   chatChannelLogNotificationSchema,
   chatChannelStatusNotificationSchema,
+  type ChatChannelErrorData,
   type ChatChannelInboundMessageParams,
   type ChatChannelPluginConfigValue,
   type ChatChannelPluginManifest,
@@ -28,6 +30,7 @@ export interface AdapterProcess {
   shutdown(): Promise<void>;
   readonly closed: Promise<void>;
   readonly exited: boolean;
+  readonly pid: number | undefined;
 }
 
 export interface ChannelAdapterProcessOptions {
@@ -53,6 +56,38 @@ export class AdapterRequestError extends Error {
     super(message);
     this.name = "AdapterRequestError";
   }
+}
+
+/** 宿主对适配器请求返回的结构化业务错误；message 可翻译，data 保持机器可读。 */
+export class ChatChannelHostError extends Error {
+  readonly data: ChatChannelErrorData;
+
+  constructor(message: string, data: ChatChannelErrorData) {
+    super(message);
+    this.name = "ChatChannelHostError";
+    this.data = chatChannelErrorDataSchema.parse(data);
+  }
+}
+
+export function createHostRuntimeGoneError(detail: Record<string, unknown>): ChatChannelHostError {
+  return new ChatChannelHostError("渠道适配器未运行，请检查接入状态", {
+    kind: "host_runtime_gone",
+    retryable: false,
+    selfHeal: "restart_process",
+    detail,
+  });
+}
+
+function errorDataForInboundFailure(error: unknown): ChatChannelErrorData {
+  if (error instanceof ChatChannelHostError) {
+    return error.data;
+  }
+  // 未分类异常不可假定可重试；插件按非重试错误推进游标，避免永久堵住队列。
+  return {
+    kind: "provider_failed",
+    retryable: false,
+    selfHeal: null,
+  };
 }
 
 export function createAdapterProcess(options: ChannelAdapterProcessOptions): AdapterProcess {
@@ -160,7 +195,11 @@ export function createAdapterProcess(options: ChannelAdapterProcessOptions): Ada
         const parsed = chatChannelInboundMessageParamsSchema.safeParse(message.params);
         if (!parsed.success) {
           if (typeof id === "string" || typeof id === "number") {
-            sendError(id, -32602, `inbound.message 参数非法: ${parsed.error.message}`);
+            sendError(id, -32602, `inbound.message 参数非法: ${parsed.error.message}`, {
+              kind: "plugin_protocol",
+              retryable: false,
+              selfHeal: null,
+            });
           }
           return;
         }
@@ -171,19 +210,30 @@ export function createAdapterProcess(options: ChannelAdapterProcessOptions): Ada
           }
         } catch (error) {
           if (typeof id === "string" || typeof id === "number") {
-            sendError(id, -32000, error instanceof Error ? error.message : String(error), {
-              retryable: true,
-            });
+            sendError(
+              id,
+              -32000,
+              error instanceof Error ? error.message : String(error),
+              errorDataForInboundFailure(error),
+            );
           }
         }
         return;
       }
       if (typeof id === "string" || typeof id === "number") {
-        sendError(id, -32601, `未知方法：${method}`);
+        sendError(id, -32601, `未知方法：${method}`, {
+          kind: "plugin_protocol",
+          retryable: false,
+          selfHeal: null,
+        });
       }
     } catch (error) {
       if (typeof id === "string" || typeof id === "number") {
-        sendError(id, -32000, error instanceof Error ? error.message : String(error));
+        sendError(id, -32000, error instanceof Error ? error.message : String(error), {
+          kind: "provider_failed",
+          retryable: false,
+          selfHeal: null,
+        });
       }
     }
   };
@@ -201,7 +251,10 @@ export function createAdapterProcess(options: ChannelAdapterProcessOptions): Ada
     }
     if (method === "log") {
       const parsed = chatChannelLogNotificationSchema.safeParse(message.params);
-      if (!parsed.success) return;
+      if (!parsed.success) {
+        options.onLog("warn", `渠道插件上报了非法 log: ${parsed.error.message}`);
+        return;
+      }
       const data = parsed.data.data === undefined ? undefined : JSON.stringify(parsed.data.data);
       options.onLog(parsed.data.level, parsed.data.message, data);
     }
@@ -318,6 +371,9 @@ export function createAdapterProcess(options: ChannelAdapterProcessOptions): Ada
     closed,
     get exited() {
       return exited;
+    },
+    get pid() {
+      return child.pid;
     },
   };
 }

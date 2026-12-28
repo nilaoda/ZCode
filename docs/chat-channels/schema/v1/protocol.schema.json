@@ -62,6 +62,11 @@
       "log": {
         "params": "#/$defs/logParams"
       }
+    },
+    "host->adapter-notifications": {
+      "turn_started": {
+        "params": "#/$defs/turnStartedParams"
+      }
     }
   },
   "oneOf": [
@@ -188,8 +193,27 @@
         "data": {
           "type": "object",
           "properties": {
+            "kind": {
+              "enum": [
+                "host_runtime_gone",
+                "host_busy",
+                "config_invalid",
+                "provider_failed",
+                "plugin_protocol"
+              ]
+            },
             "retryable": {
               "type": "boolean"
+            },
+            "selfHeal": {
+              "enum": [
+                "restart_process",
+                "wait",
+                null
+              ]
+            },
+            "detail": {
+              "type": "object"
             }
           }
         }
@@ -247,6 +271,45 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 32
+        },
+        "providerUserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Bound chat user id when available."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "binding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "conversationId",
+            "chatType",
+            "chatId"
+          ],
+          "properties": {
+            "conversationId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "chatType": {
+              "enum": [
+                "private",
+                "group"
+              ]
+            },
+            "chatId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "description": "Reply conversation binding; chatId matches conversationId."
         }
       }
     },
@@ -589,6 +652,36 @@
         },
         "data": {
           "type": "object"
+        }
+      }
+    },
+    "turnStartedParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "turnId",
+        "taskId"
+      ],
+      "properties": {
+        "turnId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "conversationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
         }
       }
     }

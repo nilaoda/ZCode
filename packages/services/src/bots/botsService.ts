@@ -79,6 +79,7 @@ import {
   type BotReplyGranularity,
   type BotRuntimeInfo,
   type BotWorkspaceRef,
+  type ChatChannelErrorKind,
   type ModelSelection,
   type BotsConfigFile,
   type Locale,
@@ -145,6 +146,7 @@ import {
   loadPluginSecrets,
   type BotChannelPluginRuntime,
 } from "./channelPlugins/runtime.js";
+import { ChatChannelHostError } from "./channelPlugins/adapterProcess.js";
 import {
   findChatChannelPlugin,
   scanChatChannelPlugins,
@@ -842,15 +844,37 @@ export function createBotsService(
   let storageRecoveryPromise: Promise<void> | null = null;
   let storageGeneration = 0;
 
-  function onDeliveryResult(bot: BotConfig, deliveryError: string | undefined): void {
+  function deliveryErrorKindOf(error: unknown): ChatChannelErrorKind {
+    return error instanceof ChatChannelHostError ? error.data.kind : "provider_failed";
+  }
+
+  function logDeliveryResult(
+    bot: Pick<BotConfig, "id">,
+    message: BotOutboundMessage | undefined,
+    result: string,
+    options?: { turnId?: string; taskId?: string },
+  ): void {
+    const turnId = options?.turnId?.trim() || "-";
+    const deliveryId = message?.deliveryId?.trim() || message?.replyToMessageId?.trim() || "-";
+    const taskId = options?.taskId?.trim() || message?.groupTaskId?.trim();
+    const line = `bot=${bot.id} turn=${turnId} delivery=${deliveryId} result=${result}${taskId ? ` task=${taskId}` : ""}`;
+    if (result.startsWith("failed")) botsLogger.warn(undefined, line);
+    else botsLogger.info(undefined, line);
+  }
+
+  function onDeliveryResult(
+    bot: BotConfig,
+    deliveryError: string | undefined,
+    deliveryErrorKind?: ChatChannelErrorKind,
+  ): void {
     // 收消息正常不代表回复已投递，不能把投递错误混成连接错误。
     const current = runtimeByBotId.get(bot.id);
     setRuntimeStatus({
       botId: bot.id,
       provider: bot.provider,
       status: current?.status ?? (bot.enabled ? "idle" : "disabled"),
-      deliveryError:
-        deliveryError ?? (failedPrivateDeliveries.has(bot.id) ? current?.deliveryError : undefined),
+      deliveryError,
+      deliveryErrorKind: deliveryError ? (deliveryErrorKind ?? "provider_failed") : undefined,
     });
   }
 
@@ -871,6 +895,23 @@ export function createBotsService(
   const pluginRuntime: BotChannelPluginRuntime = createBotChannelPluginRuntime({
     credentialService: deps.credentialService,
     readConfig: () => repo.readConfig(),
+    readPluginIdentity: async (bot) => {
+      const context = (await repo.readState()).bots[bot.id];
+      const conversationId = context?.privateConversationId?.trim();
+      return {
+        ...(bot.providerUserId?.trim() ? { providerUserId: bot.providerUserId.trim() } : {}),
+        ...(bot.displayName?.trim() ? { displayName: bot.displayName.trim() } : {}),
+        ...(conversationId
+          ? {
+              binding: {
+                conversationId,
+                chatType: "private" as const,
+                chatId: conversationId,
+              },
+            }
+          : {}),
+      };
+    },
     processProviderCallback,
     statusSink,
     logger: botsLogger,
@@ -1416,7 +1457,12 @@ export function createBotsService(
       failedPrivateDeliveries.delete(botId);
       const runtime = runtimeByBotId.get(botId);
       if (runtime)
-        setRuntimeStatus({ ...runtime, deliveryRetryId: undefined, deliveryError: undefined });
+        setRuntimeStatus({
+          ...runtime,
+          deliveryRetryId: undefined,
+          deliveryError: undefined,
+          deliveryErrorKind: undefined,
+        });
     }
     if (!valid || !bot || !context || !signature || privateWatches.has(botId)) return;
     if (generation !== storageGeneration || storageRecoveryPromise) return;
@@ -2958,7 +3004,11 @@ export function createBotsService(
       await waitForGroupDeliverySlot(`${bot.provider}:${message.providerUserId}`);
     }
     // 定时任务也使用稳定群目标；等待发送额度之后重新检查启用状态。
-    if (authorize && !(await authorize())) return;
+    if (authorize && !(await authorize())) {
+      logDeliveryResult(bot, message, "skipped(authorize_rejected)");
+      onDeliveryResult(bot, "消息发送已跳过：接入授权已变化", "config_invalid");
+      return;
+    }
     if (isFeishuBotProvider(bot.provider) && message.groupTaskId) {
       const groupState = (await repo.readState()).bots[
         getBotConversationKey({
@@ -2975,11 +3025,16 @@ export function createBotsService(
         !groupState?.group?.enabled ||
         groupState.group.ownerId !== currentBot.providerUserId ||
         groupState.activeTaskId !== message.groupTaskId
-      )
+      ) {
+        logDeliveryResult(bot, message, "skipped(group_authorization_changed)");
+        onDeliveryResult(bot, "消息发送已跳过：群授权或任务关联已变化", "config_invalid");
         return;
+      }
     }
     const adapter = providers[bot.provider];
     if (!adapter) {
+      logDeliveryResult(bot, message, "skipped(provider_unavailable)");
+      onDeliveryResult(bot, "消息发送失败：渠道适配器不可用", "provider_failed");
       return;
     }
     if (bot.provider === "weixin") {
@@ -2991,10 +3046,13 @@ export function createBotsService(
     let handle: Awaited<ReturnType<BotProviderAdapter["send"]>>;
     try {
       handle = await adapter.send(bot, message);
+      logDeliveryResult(bot, message, "ok");
       onDeliveryResult(bot, undefined);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       const locale = await readMessageLocale();
+      const kind = deliveryErrorKindOf(error);
+      logDeliveryResult(bot, message, `failed(${kind})`);
       onDeliveryResult(
         bot,
         bot.provider === "weixin"
@@ -3002,6 +3060,7 @@ export function createBotsService(
             ? `${detail}. Send a message to the bot in Weixin, then retry.`
             : `${detail}。请在微信给机器人发一条消息后重试。`
           : detail,
+        kind,
       );
       throw error;
     }
@@ -3658,7 +3717,8 @@ export function createBotsService(
     provider: BotProvider,
     payload: unknown,
   ): Promise<BotProviderCallbackResult> {
-    if (storageRecoveryPromise || shutdownPromise) return { ok: false, replies: [], status: 503 };
+    if (storageRecoveryPromise || shutdownPromise)
+      return { ok: false, replies: [], status: 503, retryable: true };
     const adapter = providers[provider];
     if (!adapter) {
       return { ok: false, replies: [], status: 400 };
@@ -4044,6 +4104,18 @@ export function createBotsService(
             await sendOutbound(bot, outboundMessage);
           }
           await stopInboundTyping(bot, inboundMessage.actor);
+          if (bot.provider === "plugin") {
+            // 绑定变更后，插件需要以新的 providerUserId/displayName/binding 重新 initialize；
+            // 只在配置确实变化且本次回复已发送后刷新，避免运行中的任务因无谓重启丢回包。
+            const latestBot = findBot(await repo.readConfig(), bot.id);
+            if (
+              latestBot &&
+              (latestBot.providerUserId !== bot.providerUserId ||
+                latestBot.displayName !== bot.displayName)
+            ) {
+              pluginRuntime.scheduleRefresh();
+            }
+          }
         } catch (error) {
           releaseInboundDelivery(inboundMessage);
           throw error;
@@ -4053,7 +4125,7 @@ export function createBotsService(
     return {
       ok: !hadBusinessFailure,
       replies,
-      ...(hadBusinessFailure ? { status: 503 } : {}),
+      ...(hadBusinessFailure ? { status: 503, retryable: false } : {}),
     };
   }
 
@@ -5004,9 +5076,20 @@ export function createBotsService(
       targetBot: BotConfig,
       message: BotOutboundMessage,
     ): Promise<void> => {
-      if (disposed && (context.group || persistentPrivate)) return;
-      if (!(await isPrivateAuthorized())) return;
-      if (privateDeliveryFailed) return;
+      const deliveryLogContext = { turnId: resultRunId || undefined };
+      if (disposed && (context.group || persistentPrivate)) {
+        logDeliveryResult(bot, message, "skipped(disposed)", deliveryLogContext);
+        return;
+      }
+      if (!(await isPrivateAuthorized())) {
+        logDeliveryResult(bot, message, "skipped(unauthorized)", deliveryLogContext);
+        onDeliveryResult(bot, "消息发送已跳过：绑定或工作区授权已变化", "config_invalid");
+        return;
+      }
+      if (privateDeliveryFailed) {
+        logDeliveryResult(bot, message, "skipped(previous_failure)", deliveryLogContext);
+        return;
+      }
       if (
         persistentPrivate &&
         bot.provider === "weixin" &&
@@ -5015,12 +5098,12 @@ export function createBotsService(
       ) {
         privateDeliveryFailed = true;
         const locale = await readMessageLocale();
-        onDeliveryResult(
-          bot,
+        const text =
           locale === "en-US"
             ? "Send a message to the bot in Weixin, then retry."
-            : "请在微信给机器人发一条消息后重试。",
-        );
+            : "请在微信给机器人发一条消息后重试。";
+        logDeliveryResult(bot, message, "failed(config_invalid)", deliveryLogContext);
+        onDeliveryResult(bot, text, "config_invalid");
         return;
       }
       if (automationGroupKey) {
@@ -5031,8 +5114,16 @@ export function createBotsService(
           !currentBot?.enabled ||
           current.ownerId !== currentBot.providerUserId ||
           current.authorizationId !== automationAuthorizationId
-        )
+        ) {
+          logDeliveryResult(
+            bot,
+            message,
+            "skipped(group_authorization_changed)",
+            deliveryLogContext,
+          );
+          onDeliveryResult(bot, "消息发送已跳过：群授权或任务关联已变化", "config_invalid");
           return;
+        }
       }
       try {
         await sendOutbound(
@@ -5386,6 +5477,14 @@ export function createBotsService(
           imInteractionRun = privateImTraces.has(
             JSON.stringify([streamSubscriptionKey, event.traceId]),
           );
+          if (bot.provider === "plugin" && imInteractionRun) {
+            pluginRuntime.notifyTurnStarted(bot.id, {
+              turnId: resultRunId || event.taskId,
+              taskId: context.activeTaskId ?? event.taskId,
+              ...(actor.chatId ? { conversationId: actor.chatId } : {}),
+              userId: actor.providerUserId,
+            });
+          }
           assistantParts = [];
           assistantReplyBuffer = "";
           sentAnyAssistantReply = false;
@@ -5909,6 +6008,12 @@ export function createBotsService(
             provider: bot.provider,
             status: runtime?.status ?? "idle",
             deliveryRetryId: id,
+            ...(runtime?.deliveryError
+              ? {}
+              : {
+                  deliveryError: msg(locale, "deliveryFailed"),
+                  deliveryErrorKind: "provider_failed",
+                }),
           });
         }
       }
@@ -5925,12 +6030,18 @@ export function createBotsService(
       // Bugfix: ZCode Agent 事件分发不保证等待 async listener。微信这类离散消息如果并发发送，
       // task_complete 的 Change summary 可能抢在前面正文 flush 之前到达客户端，所以这里按任务串行消费。
       streamEventQueue = nextStreamEvent.catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        const kind = deliveryErrorKindOf(error);
         botsLogger.warn(
           event.traceId,
-          `bot task stream event failed task=${event.taskId}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          `bot task stream event failed task=${event.taskId}: ${message}`,
         );
+        logDeliveryResult(bot, undefined, `failed(${kind})`, {
+          turnId:
+            "inputId" in event && typeof event.inputId === "string" ? event.inputId : event.traceId,
+          taskId: event.taskId,
+        });
+        onDeliveryResult(bot, message, kind);
       });
       return streamEventQueue;
     };
@@ -8744,7 +8855,12 @@ export function createBotsService(
           failedPrivateDeliveries.delete(botId);
           const runtime = runtimeByBotId.get(botId);
           if (runtime)
-            setRuntimeStatus({ ...runtime, deliveryRetryId: undefined, deliveryError: undefined });
+            setRuntimeStatus({
+              ...runtime,
+              deliveryRetryId: undefined,
+              deliveryError: undefined,
+              deliveryErrorKind: undefined,
+            });
         }
       } finally {
         failed.sending = false;

@@ -77,6 +77,7 @@ export function BotDetailPanel({
   const [nameDraft, setNameDraft] = useState(bot.name);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [retryingDelivery, setRetryingDelivery] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bindCode, setBindCode] = useState<{ code: string; expiresAt: number } | null>(null);
@@ -177,6 +178,24 @@ export function BotDetailPanel({
     }
   }, [bot.id, botsService]);
 
+  const handleRetryDelivery = useCallback(async () => {
+    const deliveryId = runtime?.deliveryRetryId;
+    if (!botsService?.retryPrivateDelivery || !deliveryId) return;
+    setRetryingDelivery(true);
+    setError(null);
+    try {
+      await botsService.retryPrivateDelivery({ botId: bot.id, deliveryId });
+      toast(intl.formatMessage({ id: "chatAccess.delivery.retried" }));
+    } catch (cause) {
+      const message = formatChannelAccessError(cause);
+      setError(message);
+      toast(intl.formatMessage({ id: "chatAccess.delivery.retryFailed" }, { error: message }));
+    } finally {
+      setRetryingDelivery(false);
+      void onStatusRefresh();
+    }
+  }, [bot.id, botsService, intl, onStatusRefresh, runtime?.deliveryRetryId]);
+
   const handleCreateBindCode = useCallback(async () => {
     if (!botsService) return;
     setError(null);
@@ -244,9 +263,32 @@ export function BotDetailPanel({
         </div>
       </div>
 
-      {runtime?.deliveryError || (runtime?.status === "error" && runtime.message) ? (
-        <div className="rounded-md bg-destructive-surface px-3 py-2 text-ui-base text-destructive-surface-foreground">
-          {runtime.deliveryError ?? runtime.message}
+      {runtime?.deliveryError ||
+      (runtime?.status === "error" && runtime.message) ||
+      runtime?.deliveryRetryId ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-md bg-destructive-surface px-3 py-2 text-ui-base text-destructive-surface-foreground">
+          <span className="min-w-0 flex-1">
+            {runtime?.deliveryError ??
+              (runtime?.status === "error" && runtime.message
+                ? runtime.message
+                : intl.formatMessage({ id: "chatAccess.delivery.pendingRetry" }))}
+          </span>
+          {runtime?.deliveryRetryId ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={retryingDelivery}
+              onClick={() => void handleRetryDelivery()}
+            >
+              {retryingDelivery ? (
+                <LoaderCircle className="size-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
+              {intl.formatMessage({ id: "chatAccess.delivery.retry" })}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

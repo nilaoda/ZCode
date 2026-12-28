@@ -209,6 +209,39 @@ export const chatChannelStatusSchema = z.enum([
 ]);
 export type ChatChannelStatus = z.infer<typeof chatChannelStatusSchema>;
 
+export const chatChannelErrorKindSchema = z.enum([
+  "host_runtime_gone",
+  "host_busy",
+  "config_invalid",
+  "provider_failed",
+  "plugin_protocol",
+]);
+export type ChatChannelErrorKind = z.infer<typeof chatChannelErrorKindSchema>;
+
+export const chatChannelErrorSelfHealSchema = z
+  .union([z.literal("restart_process"), z.literal("wait")])
+  .nullable();
+export type ChatChannelErrorSelfHeal = z.infer<typeof chatChannelErrorSelfHealSchema>;
+
+export const chatChannelErrorDataSchema = z
+  .object({
+    kind: chatChannelErrorKindSchema,
+    retryable: z.boolean(),
+    selfHeal: chatChannelErrorSelfHealSchema,
+    detail: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+export type ChatChannelErrorData = z.infer<typeof chatChannelErrorDataSchema>;
+
+export const chatChannelInitializeBindingSchema = z
+  .object({
+    conversationId: z.string().trim().min(1).max(256),
+    chatType: z.enum(["private", "group"]),
+    chatId: z.string().trim().min(1).max(256),
+  })
+  .strict();
+export type ChatChannelInitializeBinding = z.infer<typeof chatChannelInitializeBindingSchema>;
+
 export const chatChannelInitializeParamsSchema = z
   .object({
     apiVersion: z.literal(CHAT_CHANNEL_PLUGIN_API_VERSION),
@@ -218,6 +251,9 @@ export const chatChannelInitializeParamsSchema = z
     secrets: z.record(z.string(), z.string()),
     dataPath: z.string().min(1),
     locale: z.string().min(1).max(32),
+    providerUserId: z.string().trim().min(1).max(256).optional(),
+    displayName: z.string().trim().min(1).max(128).optional(),
+    binding: chatChannelInitializeBindingSchema.optional(),
   })
   .strict();
 export type ChatChannelInitializeParams = z.infer<typeof chatChannelInitializeParamsSchema>;
@@ -336,3 +372,15 @@ export const chatChannelLogNotificationSchema = z
   })
   .strict();
 export type ChatChannelLogNotification = z.infer<typeof chatChannelLogNotificationSchema>;
+
+export const chatChannelTurnStartedNotificationSchema = z
+  .object({
+    turnId: z.string().trim().min(1).max(256),
+    taskId: z.string().trim().min(1).max(256),
+    conversationId: z.string().trim().min(1).max(256).optional(),
+    userId: z.string().trim().min(1).max(256).optional(),
+  })
+  .strict();
+export type ChatChannelTurnStartedNotification = z.infer<
+  typeof chatChannelTurnStartedNotificationSchema
+>;

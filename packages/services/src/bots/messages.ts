@@ -37,6 +37,7 @@ const messages = {
     webhookSecretInvalid: "Webhook secret 校验失败。",
     // Bugfix: 这条错误由通用 provider callback 处理路径触发，微信/飞书失败时不能误显示 Telegram。
     callbackFailed: "处理机器人回调失败：{message}",
+    deliveryFailed: "消息发送失败，请在 ZCode 聊天接入页面重试。",
     sessionExpiredNewTaskHint:
       "当前任务会话已失效，可能是任务已被清理或机器人消息已过期。请发送 **/new task** 创建新任务后再继续。",
     deletedTaskReplaced:
@@ -165,6 +166,7 @@ const messages = {
     helpReply: "**/reply** — Switch reply detail",
     webhookSecretInvalid: "Webhook secret verification failed.",
     callbackFailed: "Failed to process bot callback: {message}",
+    deliveryFailed: "Message delivery failed. Retry from the Chat Access page in ZCode.",
     sessionExpiredNewTaskHint:
       "The current task session has expired. It may have been cleaned up, or this bot message is stale. Send **/new task** to create a new task and continue.",
     deletedTaskReplaced:

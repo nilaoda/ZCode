@@ -12,6 +12,10 @@ export {
   chatChannelPluginManifestSchema,
   chatChannelPluginCapabilities,
   chatChannelStatusSchema,
+  chatChannelErrorKindSchema,
+  chatChannelErrorSelfHealSchema,
+  chatChannelErrorDataSchema,
+  chatChannelInitializeBindingSchema,
   chatChannelInitializeParamsSchema,
   chatChannelTestResultSchema,
   chatChannelInboundAttachmentSchema,
@@ -22,6 +26,7 @@ export {
   chatChannelOutboundSendResultSchema,
   chatChannelStatusNotificationSchema,
   chatChannelLogNotificationSchema,
+  chatChannelTurnStartedNotificationSchema,
 } from "./index.js";
 export type {
   ChatChannelPluginConfigValue,
@@ -35,6 +40,10 @@ export type {
   ChatChannelSchemaBundle,
   ChatChannelStatus,
   ChatChannelPluginCapability,
+  ChatChannelErrorKind,
+  ChatChannelErrorSelfHeal,
+  ChatChannelErrorData,
+  ChatChannelInitializeBinding,
   ChatChannelInitializeParams,
   ChatChannelTestResult,
   ChatChannelInboundAttachment,
@@ -44,4 +53,5 @@ export type {
   ChatChannelOutboundSendResult,
   ChatChannelStatusNotification,
   ChatChannelLogNotification,
+  ChatChannelTurnStartedNotification,
 } from "./index.js";
